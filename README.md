@@ -28,7 +28,7 @@ L'application Android (ou le navigateur) affiche des widgets clairs et faciles �
    Vous pouvez aussi la changer plus tard dans l'onglet **Réglages**.
    Le PC et le téléphone doivent être sur le même Wi-Fi.
 
-> `Pitikapp-Rea.apk` est fourni à part (fichier ignoré par Git). Le dépôt contient tout le code pour le reconstruire.
+> L'APK signé est joint à la [publication GitHub v1.2.0](https://github.com/clemlaver-coder/pitikapp-rea/releases/tag/v1.2.0). Le fichier local `Pitikapp-Rea.apk` est ignoré par Git ; le dépôt contient tout le code pour le reconstruire.
 
 ## Températures : ce qu'il faut savoir
 
@@ -79,7 +79,7 @@ git commit -m "Description courte du changement"
 git push
 ```
 
-La version 1.2.0 est publiée automatiquement par GitHub Actions (onglet **Actions**, puis **Releases**) quand une étiquette `v*` est poussée.
+La version 1.2.0 est publiée : [release v1.2.0](https://github.com/clemlaver-coder/pitikapp-rea/releases/tag/v1.2.0) avec l'APK signé. GitHub Actions reconstruit et publie la version à chaque étiquette `v*` poussée (onglet **Actions**, puis **Releases**).
 
 ## Développement
 
