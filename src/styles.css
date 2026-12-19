@@ -904,3 +904,183 @@ button:disabled {
   .wrow-main { flex: 1; }
   .wrow-actions { flex: none; }
 }
+
+/* ---------- Mode boîtier : barres masquées, un appui sur l'écran les affiche ---------- */
+.app.kiosk .shell {
+  padding: 0 10px;
+}
+.app.kiosk .content {
+  padding: max(10px, env(safe-area-inset-top)) 0 max(12px, env(safe-area-inset-bottom));
+  cursor: pointer;
+}
+.app.kiosk:not(.bars-visible) .topbar,
+.app.kiosk:not(.bars-visible) .nav {
+  display: none;
+}
+.app.kiosk.bars-visible .topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  box-shadow: var(--shadow);
+}
+.app.kiosk.bars-visible .nav {
+  z-index: 40;
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.28);
+}
+@media (min-width: 860px) {
+  .app.kiosk .shell {
+    padding: 0 16px;
+  }
+  .app.kiosk .content {
+    padding: 14px 0 24px;
+  }
+  .app.kiosk.bars-visible .nav {
+    position: fixed;
+    left: 14px;
+    bottom: 14px;
+    margin: 0;
+    z-index: 40;
+    box-shadow: var(--shadow);
+  }
+}
+
+/* ---------- Assistant de configuration ---------- */
+.wizard-app .setup {
+  padding-top: max(24px, env(safe-area-inset-top));
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+}
+.wizard-card { gap: 14px; }
+.wizard-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wizard-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.wizard-count {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.wizard-cancel {
+  margin: -4px -6px -4px 0;
+  padding: 4px 6px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.wizard-cancel:hover { color: var(--text); }
+.wizard-dots {
+  display: flex;
+  gap: 6px;
+}
+.wizard-dot {
+  flex: 1;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border);
+}
+.wizard-dot.done { background: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.wizard-dot.on { background: var(--accent); }
+.wizard-list {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.5px;
+}
+.wizard-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.wizard-row.column {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.wizard-row .segmented { width: 100%; }
+.wizard-row .segmented button { flex: 1; justify-content: center; }
+.wizard-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.wizard-card .input { width: 100%; }
+.wizard-card .connect-form { margin-bottom: 0; }
+.link-btn.chosen { color: var(--accent); }
+.wizard-widgets {
+  max-height: 280px;
+  overflow: auto;
+  padding-right: 2px;
+}
+.wizard-widget {
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  color: var(--text);
+  padding: 9px 10px;
+  cursor: pointer;
+}
+.wizard-widget.on {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, var(--card-2));
+}
+.wizard-widget .wrow-main { flex: 1; }
+.wrow-check {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--border);
+  color: #fff;
+}
+.wrow-check.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.wizard-recap {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 12px;
+  border-radius: 13px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+}
+.wizard-recap > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  font-size: 13.5px;
+}
+.wizard-recap > div + div { border-top: 1px solid var(--border); }
+.wizard-recap span { color: var(--text-dim); }
+.wizard-recap strong { text-align: right; overflow-wrap: anywhere; }
+.wizard-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+.wizard-actions .btn { flex: 1; }
+@media (min-width: 640px) {
+  .wizard-actions .btn { flex: none; min-width: 130px; }
+}

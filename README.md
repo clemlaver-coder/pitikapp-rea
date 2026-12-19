@@ -5,29 +5,30 @@ Refonte React de Pitikapp Remote Dashboard : un tableau de bord PC sur votre té
 Pitikapp Rea transforme un vieux téléphone ou une tablette Android en écran de surveillance pour votre PC.
 Un petit serveur tourne sur le PC, lit les vraies valeurs (processeur, carte graphique, mémoire, températures, ventilateur, réseau, disque) et les envoie en Wi-Fi.
 L'application Android (ou le navigateur) affiche des widgets clairs et faciles à lire.
+Pensé pour un téléphone ou une tablette installé dans le boîtier du PC : on le configure une fois au premier lancement, puis il reste sur le tableau de bord, plein écran, et se met à jour tout seul.
 
 ## Fonctionnalités
 
-- **Vraies valeurs du PC** : au premier lancement, l'application demande l'adresse du PC et affiche uniquement ses vraies valeurs (processeur, carte graphique, mémoire, températures, ventilateur, réseau, disque). Aucune valeur simulée par défaut.
+- **Assistant de premier lancement** : à la première ouverture, une suite de questions configure tout (adresse du PC, thème, luminosité, widgets à afficher, mises à jour automatiques). L'application affiche uniquement les vraies valeurs du PC (processeur, carte graphique, mémoire, températures, ventilateur, réseau, disque). Aucune valeur simulée par défaut.
 - **Tableau de bord clair** : widgets avec jauge, valeur et mini-graphique.
 - **Températures** : température du processeur, température de la carte graphique, ventilateur GPU et carte « Températures » qui regroupe tout.
 - **Onglet Personnaliser** : aperçu en direct du tableau de bord, valeur réelle affichée sur chaque widget, ajout, retrait, taille (petit ou large) et ordre des widgets. Nouveaux widgets : ventilateur GPU et mémoire GPU.
-- **Plein écran** : masque les barres Android pour un affichage propre.
+- **Mode boîtier (écran fixe)** : pour un téléphone ou une tablette installé dans le boîtier du PC et qu'on ne touche plus. Les barres du haut et du bas (onglets et réglages) et les barres Android sont masquées : seul le tableau de bord s'affiche, en plein écran. Touchez une fois l'écran pour faire apparaître les barres du haut et du bas ; sur le tableau de bord, elles se cachent toutes seules après quelques secondes.
 - **Luminosité réglable** : curseur de 10 % à 100 %, appliqué à l'écran du téléphone.
-- **Écran noir en veille** : quand le PC se met en veille, s'éteint ou reste injoignable, l'application n'affiche plus rien (même si le PC dort déjà au lancement). Elle se reconnecte seule au réveil. Touchez l'écran noir pour revenir aux menus.
+- **Écran noir en veille** : quand le PC se met en veille, s'éteint ou reste injoignable, l'application n'affiche plus rien (même si le PC dort déjà au lancement). Elle se reconnecte seule au réveil. Touchez l'écran noir pour revenir au tableau de bord.
 - **Mode démo** : valeurs simulées, uniquement si vous le choisissez (bouton « Essayer sans PC »).
 - **Thème sombre et thème clair**.
-- **Mises à jour GitHub** : l'application lit la dernière publication GitHub (GitHub Releases) et propose de télécharger le nouvel APK.
+- **Mises à jour automatiques** : l'application vérifie GitHub toute seule (au lancement, au retour au premier plan et toutes les 3 heures). Si une nouvelle version contient l'archive `Pitikapp-Rea-web.zip`, elle la télécharge et l'installe sans aucune confirmation sur le téléphone, puis redémarre l'interface. Un changement de la partie Android demande une seule fois d'installer l'APK à la main (bouton **Télécharger l'APK** dans Réglages).
 
 ## Installation
 
 1. Sur le PC : lancez `server/start-server.bat`. Pour voir aussi la température du processeur, lancez plutôt `server/start-server-admin.bat` (Windows demande l'accord administrateur). La fenêtre affiche une adresse, par exemple `192.168.1.20:45800`.
 2. Sur le téléphone : installez `Pitikapp-Rea.apk` (Android 8 ou plus récent).
-3. Ouvrez l'application. Au premier lancement, elle demande l'adresse du PC : saisissez l'adresse affichée sur le PC, puis touchez **Connecter**.
-   Vous pouvez aussi la changer plus tard dans l'onglet **Réglages**.
+3. Ouvrez l'application. Au premier lancement, l'assistant pose toutes les questions : adresse du PC (affichée sur le PC), thème, luminosité, widgets à afficher et mises à jour automatiques. À la fin, le tableau de bord s'affiche en plein écran, sans barres.
    Le PC et le téléphone doivent être sur le même Wi-Fi.
+4. Plus tard, pour changer un réglage : touchez une fois l'écran, les barres du haut et du bas apparaissent (Tableau de bord, Personnaliser, Réglages). Sur le tableau de bord, elles se cachent seules après quelques secondes. Pour tout reconfigurer : **Réglages → Refaire la configuration**.
 
-> L'APK signé est joint à la [publication GitHub v1.2.0](https://github.com/clemlaver-coder/pitikapp-rea/releases/tag/v1.2.0). Le fichier local `Pitikapp-Rea.apk` est ignoré par Git ; le dépôt contient tout le code pour le reconstruire.
+> L'APK signé et l'archive web sont joints aux [publications GitHub](https://github.com/clemlaver-coder/pitikapp-rea/releases/latest). Le fichier local `Pitikapp-Rea.apk` est ignoré par Git ; le dépôt contient tout le code pour le reconstruire.
 
 ## Températures : ce qu'il faut savoir
 
@@ -39,18 +40,29 @@ L'application Android (ou le navigateur) affiche des widgets clairs et faciles �
 
 ## Mises à jour avec GitHub
 
-L'application compare sa version (`version` dans `package.json`, reprise dans `src/config.js`) à la dernière publication du dépôt GitHub configuré.
+L'application compare la version de l'interface (`version` dans `package.json`, reprise dans `src/config.js`, ou la version installée automatiquement) à la dernière publication du dépôt GitHub configuré.
 
 1. Le projet est publié sur GitHub : [clemlaver-coder/pitikapp-rea](https://github.com/clemlaver-coder/pitikapp-rea).
    Ce dépôt est déjà renseigné par défaut dans l'application (`DEFAULT_UPDATE_REPO` dans `src/config.js`).
-2. Dans l'application, onglet **Réglages → Mises à jour**, le dépôt `clemlaver-coder/pitikapp-rea` est déjà proposé : touchez **Vérifier**.
-   Vous pouvez aussi saisir un autre dépôt (format `compte/nom-du-depot`).
-3. Pour publier une nouvelle version :
-   - augmentez `version` dans `package.json` (exemple : de `1.2.0` à `1.3.0`) ;
-   - augmentez `versionName` (même numéro) et `versionCode` dans `android/app/build.gradle` ;
-   - faites un commit, puis poussez une étiquette : `git tag v1.3.0 && git push origin v1.3.0`.
-4. Le workflow GitHub Actions construit l'APK signé et crée la publication GitHub avec `Pitikapp-Rea.apk` et les notes de version.
-5. Sur le téléphone, **Vérifier** affiche « Version 1.3.0 disponible » et le bouton **Télécharger l'APK**.
+2. Dans l'application, **Réglages → Mises à jour** : les mises à jour automatiques sont activées par défaut. Le bouton **Vérifier** relance une vérification tout de suite. Vous pouvez aussi saisir un autre dépôt (format `compte/nom-du-depot`).
+
+### Mise à jour automatique de l'interface (sans confirmation sur le téléphone)
+
+- L'application vérifie GitHub toute seule : au lancement, au retour au premier plan et toutes les 3 heures.
+- Si la nouvelle version contient `Pitikapp-Rea-web.zip`, l'application Android la télécharge, remplace son interface et redémarre : aucune touche à l'écran, aucune confirmation Android.
+- Elle utilise ensuite cette nouvelle interface (stockée dans le dossier privé de l'application) tant qu'elle est plus récente que celle de l'APK installé. Si un APK plus récent est installé un jour, l'interface de l'APK reprend le dessus.
+
+### Mise à jour de la partie Android (APK)
+
+- Si une version modifie le code Android (nouvelle permission, nouveau pont natif, etc.), l'APK doit être installé une fois à la main : **Réglages → Mises à jour → Télécharger l'APK**.
+- Après cette installation, les mises à jour d'interface redeviennent automatiques.
+
+### Publier une nouvelle version
+
+1. Augmentez `version` dans `package.json` (exemple : de `1.3.0` à `1.4.0` pour une mise à jour d'interface seule) et, si le code Android change, `versionName` et `versionCode` dans `android/app/build.gradle`.
+2. Faites un commit, puis poussez une étiquette : `git tag v1.4.0 && git push origin v1.4.0`.
+3. Le workflow GitHub Actions construit l'APK signé et l'archive `Pitikapp-Rea-web.zip`, puis crée la publication GitHub avec les deux fichiers et les notes de version.
+4. Les téléphones configurés installent l'archive web tout seuls à la vérification suivante (dans les 3 heures, ou tout de suite au retour au premier plan).
 
 Le workflow peut aussi être lancé à la main (onglet **Actions → Build APK et publication → Run workflow**).
 
@@ -78,7 +90,7 @@ git commit -m "Description courte du changement"
 git push
 ```
 
-La version 1.2.0 est publiée : [release v1.2.0](https://github.com/clemlaver-coder/pitikapp-rea/releases/tag/v1.2.0) avec l'APK signé. GitHub Actions reconstruit et publie la version à chaque étiquette `v*` poussée (onglet **Actions**, puis **Releases**).
+Les versions publiées sont sur la page [Releases](https://github.com/clemlaver-coder/pitikapp-rea/releases) (APK signé et archive web). GitHub Actions reconstruit et publie la version à chaque étiquette `v*` poussée (onglet **Actions**, puis **Releases**).
 
 ## Développement
 
@@ -98,6 +110,6 @@ Pour installer une version sur un téléphone qui a déjà l'ancien APK de test 
 
 - Interface : React 19 + Vite.
 - Serveur : Node.js, `systeminformation`, `ws` (WebSocket sur le port 45800).
-- Mobile : Capacitor 9. Le pont natif `PitikNav` (Java) gère le plein écran, la luminosité et l'ouverture des liens.
-- Mises à jour : API GitHub `releases/latest` (aucune clé nécessaire).
+- Mobile : Capacitor 9. Le pont natif `PitikNav` (Java) gère le plein écran permanent, la luminosité, l'ouverture des liens et la mise à jour automatique de l'interface (`PitikNav.installWebUpdate`).
+- Mises à jour : API GitHub `releases/latest` (aucune clé nécessaire). L'archive web est téléchargée par le code Java, vérifiée (taille, chemins, `index.html`) puis servie par Capacitor depuis le dossier privé de l'application.
 - Aucune donnée ne quitte le réseau local, sauf la vérification de version qui interroge GitHub.

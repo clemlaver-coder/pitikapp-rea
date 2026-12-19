@@ -8,7 +8,8 @@ import {
   tempColor,
 } from './widgets.jsx';
 import { APP_VERSION, DEFAULT_UPDATE_REPO } from './config.js';
-import { checkForUpdate, cleanRepo, isValidRepo } from './updater.js';
+import { checkForUpdate, cleanRepo, compareVersions, isValidRepo } from './updater.js';
+import SetupWizard from './SetupWizard.jsx';
 
 const DEFAULT_PORT = 45800;
 const SLEEP_AFTER_MS = 4500;
@@ -16,10 +17,22 @@ const LS = {
   theme: 'pitikapp.theme',
   widgets: 'pitikapp.widgets',
   address: 'pitikapp.address',
-  fullscreen: 'pitikapp.fullscreen',
   brightness: 'pitikapp.brightness',
   repo: 'pitikapp.repo',
+  autoUpdate: 'pitikapp.autoupdate',
+  onboarded: 'pitikapp.onboarded',
 };
+
+// Une installation deja configuree avant l'assistant de depart se considere comme configuree.
+function hasOnboarded() {
+  try {
+    const raw = localStorage.getItem(LS.onboarded);
+    if (raw != null) return !!JSON.parse(raw);
+    return !!JSON.parse(localStorage.getItem(LS.address) || '""');
+  } catch {
+    return false;
+  }
+}
 
 function load(key, fallback) {
   try {
@@ -230,19 +243,22 @@ export default function App() {
   const [addrInput, setAddrInput] = useState(() => load(LS.address, ''));
   const [addrError, setAddrError] = useState('');
   const [tab, setTab] = useState('dashboard');
-  // Au premier lancement, on demande l'adresse du PC : aucune valeur simulée par défaut.
-  const [conn, setConn] = useState(() => (load(LS.address, '') ? 'connecting' : 'setup'));
+  // Au premier lancement, l'assistant de configuration pose toutes les questions.
+  const [showWizard, setShowWizard] = useState(() => !hasOnboarded());
+  const [conn, setConn] = useState(() => (hasOnboarded() && load(LS.address, '') ? 'connecting' : 'setup'));
   const [stats, setStats] = useState(makeEmptyStats);
   const [dataReady, setDataReady] = useState(false);
   const [history, setHistory] = useState({});
   const [now, setNow] = useState(() => Date.now());
   const [revealed, setRevealed] = useState(false);
-  const [fullscreen, setFullscreen] = useState(() => !!load(LS.fullscreen, false));
+  // Mode boitier : les barres du haut et du bas sont masquees, un appui sur l'ecran les affiche.
+  const [barsVisible, setBarsVisible] = useState(false);
   const [brightness, setBrightness] = useState(() => {
     const b = Number(load(LS.brightness, 100));
     return Number.isFinite(b) ? Math.min(100, Math.max(10, b)) : 100;
   });
   const [repoInput, setRepoInput] = useState(() => load(LS.repo, DEFAULT_UPDATE_REPO));
+  const [autoUpdate, setAutoUpdate] = useState(() => load(LS.autoUpdate, true) !== false);
   const [updates, setUpdates] = useState({ state: 'idle' });
 
   const wsRef = useRef(null);
@@ -252,12 +268,24 @@ export default function App() {
   const wasOnlineRef = useRef(false);
   const autoRef = useRef(!!load(LS.address, ''));
   const connectRef = useRef(null);
-  const fullscreenRef = useRef(fullscreen);
   const brightnessRef = useRef(brightness);
-  fullscreenRef.current = fullscreen;
+  const hideTimerRef = useRef(null);
+  const installingRef = useRef(false);
   brightnessRef.current = brightness;
 
-  const hasNative = typeof window !== 'undefined' && !!window.PitikNav && !!(window.PitikNav.setFullscreen || window.PitikNav.setBrightness);
+  const native = typeof window !== 'undefined' && window.PitikNav ? window.PitikNav : null;
+  const hasNative = !!native && !!(native.setFullscreen || native.setBrightness);
+  const nativeUpdater = !!native && typeof native.installWebUpdate === 'function';
+  // Version de l'interface installee automatiquement (plus recente que celle de l'APK).
+  const [webVersion] = useState(() => {
+    try {
+      if (native && typeof native.getWebVersion === 'function') return String(native.getWebVersion() || '').trim();
+    } catch {}
+    return '';
+  });
+  const effectiveVersion = compareVersions(webVersion, APP_VERSION) > 0 ? webVersion : APP_VERSION;
+  const effectiveVersionRef = useRef(effectiveVersion);
+  effectiveVersionRef.current = effectiveVersion;
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -272,35 +300,15 @@ export default function App() {
     return () => clearInterval(id);
   }, []);
 
-  // ---------- Plein écran ----------
+  // ---------- Plein écran permanent ----------
+  // Le telephone reste dans le boitier du PC : les barres Android sont toujours masquees.
   useEffect(() => {
-    save(LS.fullscreen, fullscreen);
     const n = getNative();
     if (n && n.setFullscreen) {
       try {
-        n.setFullscreen(fullscreen);
-        return;
+        n.setFullscreen(true);
       } catch {}
     }
-    try {
-      if (fullscreen) {
-        if (!document.fullscreenElement) {
-          const p = document.documentElement.requestFullscreen?.();
-          if (p && p.catch) p.catch(() => setFullscreen(false));
-        }
-      } else if (document.fullscreenElement) {
-        document.exitFullscreen?.()?.catch?.(() => {});
-      }
-    } catch {}
-  }, [fullscreen]);
-
-  useEffect(() => {
-    const onChange = () => {
-      const n = getNative();
-      if (!n && !document.fullscreenElement && fullscreenRef.current) setFullscreen(false);
-    };
-    document.addEventListener('fullscreenchange', onChange);
-    return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
 
   // ---------- Luminosité ----------
@@ -321,7 +329,7 @@ export default function App() {
       const n = getNative();
       if (!n) return;
       try {
-        if (n.setFullscreen) n.setFullscreen(fullscreenRef.current);
+        if (n.setFullscreen) n.setFullscreen(true);
         if (n.setBrightness) n.setBrightness(brightnessRef.current / 100);
       } catch {}
     };
@@ -499,28 +507,161 @@ export default function App() {
     setStats(makeEmptyStats());
     setHistory({});
     setRevealed(false);
-    setAddrError('');
+        setAddrError('');
     setTab('dashboard');
+    setBarsVisible(false);
+    setShowWizard(true);
     setConn('setup');
   }, [closeSocket]);
 
-  // ---------- Mises à jour GitHub ----------
-  const runUpdateCheck = useCallback(async (repoValue) => {
-    const clean = cleanRepo(repoValue);
+  // ---------- Assistant de configuration ----------
+  // Fin de l'assistant : on enregistre tous les choix puis on affiche le tableau de bord.
+  const finishWizard = useCallback((result) => {
+    save(LS.onboarded, true);
+    setShowWizard(false);
+    if (Array.isArray(result.widgets)) setWidgets(result.widgets);
+    setAutoUpdate(result.autoUpdate);
+    save(LS.autoUpdate, result.autoUpdate);
+    const clean = cleanRepo(result.repo || DEFAULT_UPDATE_REPO);
     setRepoInput(clean);
     save(LS.repo, clean);
-    setUpdates({ state: 'checking' });
-    const r = await checkForUpdate(clean, APP_VERSION);
-    setUpdates(r);
-    return r;
+    setBarsVisible(false);
+    setTab('dashboard');
+    if (result.demo) {
+      startDemo();
+      return;
+    }
+    setAddrInput(result.address);
+    connect(result.address);
+  }, [connect, startDemo]);
+
+  const openWizard = () => {
+    setBarsVisible(false);
+    setShowWizard(true);
+  };
+
+  // ---------- Barres du haut et du bas (mode boitier) ----------
+  const armBarsHide = useCallback((ms) => {
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = setTimeout(() => {
+      hideTimerRef.current = null;
+      setBarsVisible(false);
+    }, ms);
   }, []);
 
+  const hideBars = useCallback(() => {
+    if (hideTimerRef.current) {
+      clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+    setBarsVisible(false);
+  }, []);
+
+  const revealBars = useCallback(() => {
+    setBarsVisible(true);
+    armBarsHide(10000);
+  }, [armBarsHide]);
+
+  useEffect(() => () => {
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+  }, []);
+
+  // Sur le tableau de bord, les barres s'affichent puis se cachent seules.
+  // Sur les autres onglets (Personnaliser, Reglages), elles restent affichees.
   useEffect(() => {
+    if (tab !== 'dashboard') {
+      if (hideTimerRef.current) {
+        clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+      setBarsVisible(true);
+    } else if (barsVisible) {
+      armBarsHide(6000);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  const onDashboardTap = (e) => {
+    const el = e.target;
+    if (el && el.closest && el.closest('button, a, input, select, textarea, label')) {
+      if (!barsVisible) revealBars();
+      return;
+    }
+    if (barsVisible) hideBars();
+    else revealBars();
+  };
+
+  // ---------- Mises à jour GitHub ----------
+  // L'interface se met a jour toute seule : le telephone telecharge la nouvelle archive web
+  // et l'installe sans aucune confirmation. L'APK (partie Android) reste telechargeable a la main.
+  const runUpdateCheck = useCallback(async (repoValue, opts = {}) => {
+    const clean = cleanRepo(repoValue);
+    if (!opts.auto) {
+      setRepoInput(clean);
+      save(LS.repo, clean);
+    }
+    if (!isValidRepo(clean)) {
+      if (!opts.auto) setUpdates({ state: 'norepo', repo: clean });
+      return null;
+    }
+    if (!opts.auto) setUpdates({ state: 'checking' });
+    const r = await checkForUpdate(clean, effectiveVersionRef.current);
+    const canAuto = opts.auto && load(LS.autoUpdate, true) !== false && nativeUpdater && r.webUrl;
+    if (r.state === 'available' && canAuto) {
+      installingRef.current = true;
+      setUpdates({ ...r, state: 'installing' });
+      try {
+        native.installWebUpdate(r.webUrl, r.version);
+      } catch {
+        installingRef.current = false;
+        setUpdates(r);
+      }
+      return r;
+    }
+    if (opts.auto) setUpdates((u) => (u.state === 'installing' || u.state === 'checking' ? u : r));
+    else setUpdates(r);
+    return r;
+  }, [nativeUpdater]);
+
+  useEffect(() => {
+    window.__pitikUpdateError = (message) => {
+      installingRef.current = false;
+      setUpdates({ state: 'error', message: message || 'Mise à jour automatique impossible.' });
+    };
+    return () => {
+      try {
+        delete window.__pitikUpdateError;
+      } catch {}
+    };
+  }, []);
+
+  // Verification automatique au lancement, au retour au premier plan et toutes les 3 heures.
+  useEffect(() => {
+    if (!nativeUpdater) return undefined;
+    const tick = () => {
+      if (document.visibilityState !== 'visible' || installingRef.current) return;
+      if (load(LS.autoUpdate, true) === false) return;
+      const repo = cleanRepo(load(LS.repo, DEFAULT_UPDATE_REPO));
+      if (!isValidRepo(repo)) return;
+      runUpdateCheck(repo, { auto: true });
+    };
+    const first = setTimeout(tick, 5000);
+    const id = setInterval(tick, 3 * 60 * 60 * 1000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [nativeUpdater, runUpdateCheck]);
+
+  // Dans un navigateur (sans application Android), verification unique au chargement.
+  useEffect(() => {
+    if (nativeUpdater) return undefined;
     const savedRepo = cleanRepo(load(LS.repo, DEFAULT_UPDATE_REPO));
-    if (!isValidRepo(savedRepo)) return;
-    if (savedRepo === DEFAULT_UPDATE_REPO && /^votre-compte\//i.test(savedRepo)) return;
+    if (!isValidRepo(savedRepo)) return undefined;
     let cancelled = false;
-    checkForUpdate(savedRepo, APP_VERSION)
+    checkForUpdate(savedRepo, effectiveVersionRef.current)
       .then((r) => {
         if (!cancelled) setUpdates((u) => (u.state === 'idle' ? r : u));
       })
@@ -528,7 +669,13 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [nativeUpdater]);
+
+  const changeAutoUpdate = (value) => {
+    setAutoUpdate(value);
+    save(LS.autoUpdate, value);
+    if (value) runUpdateCheck(repoInput, { auto: true });
+  };
 
   // ---------- Veille du PC : écran noir ----------
   // Après l'ouverture de la connexion, on laisse le temps aux premières vraies valeurs d'arriver
@@ -604,65 +751,22 @@ export default function App() {
           ? 'Connexion au PC… Les valeurs réelles arrivent ensuite.'
           : 'Aperçu. Les valeurs réelles arrivent quand le PC est connecté.';
 
-  // ---------- Écran de connexion (premier lancement) ----------
-  if (conn === 'setup') {
+  // ---------- Assistant de configuration (premier lancement) ----------
+  if (showWizard || conn === 'setup') {
     return (
-      <div className="app">
+      <div className="app wizard-app">
         {!hasNative && brightness < 100 && (
           <div className="dim-layer" style={{ opacity: ((100 - brightness) / 100) * 0.8 }} />
         )}
-        <header className="topbar">
-          <div className="brand">
-            <span className="logo"><Icon name="dash" size={18} /></span>
-            <span className="brand-name">Pitikapp</span>
-          </div>
-          <div className="topbar-right">
-            <button
-              className="icon-btn"
-              aria-label="Changer de thème"
-              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-            >
-              <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
-            </button>
-          </div>
-        </header>
-        <main className="setup">
-          <section className="setup-card">
-            <span className="setup-logo"><Icon name="dash" size={26} /></span>
-            <h1>Connectez votre PC</h1>
-            <p className="setup-lead">
-              Pitikapp affiche les vraies valeurs de votre PC : utilisation du processeur et de la carte graphique,
-              températures, mémoire, ventilateur, réseau et disque.
-            </p>
-            <ol className="setup-steps">
-              <li>
-                Sur le PC, lancez <code>server/start-server.bat</code>. Pour voir aussi la température du processeur,
-                lancez plutôt <code>server/start-server-admin.bat</code> (Windows demande l’accord administrateur).
-              </li>
-              <li>La fenêtre du serveur affiche une adresse, par exemple <code>192.168.0.20:{DEFAULT_PORT}</code>.</li>
-              <li>Saisissez-la ci-dessous. Le téléphone et le PC doivent être sur le même Wi-Fi.</li>
-            </ol>
-            <form className="connect-form" onSubmit={submitAddress}>
-              <input
-                className="input"
-                value={addrInput}
-                onChange={(e) => setAddrInput(e.target.value)}
-                placeholder={`192.168.0.20:${DEFAULT_PORT}`}
-                inputMode="url"
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellCheck="false"
-                aria-label="Adresse du PC"
-              />
-              <button className="btn primary" type="submit">
-                <Icon name="wifi" size={16} />
-                Connecter
-              </button>
-            </form>
-            {addrError && <p className="err-text">{addrError}</p>}
-            <button className="link-btn" onClick={startDemo}>Essayer sans PC (mode démo)</button>
-          </section>
-        </main>
+        <SetupWizard
+          initial={{ address: addrInput || savedAddress, widgets, autoUpdate, repo: repoInput }}
+          theme={theme}
+          setTheme={setTheme}
+          brightness={brightness}
+          setBrightness={setBrightness}
+          onFinish={finishWizard}
+          onCancel={conn !== 'setup' ? () => setShowWizard(false) : undefined}
+        />
       </div>
     );
   }
@@ -671,8 +775,11 @@ export default function App() {
     return <div className="blank-screen" onClick={handleBlankTap} role="button" aria-label="Écran noir" />;
   }
 
+  // Mode boitier : barres masquees par defaut, affichees par un appui sur l'ecran.
+  const barsShown = barsVisible || tab !== 'dashboard';
+
   return (
-    <div className="app">
+    <div className={`app kiosk${barsShown ? ' bars-visible' : ''}`}>
       {!hasNative && brightness < 100 && (
         <div className="dim-layer" style={{ opacity: ((100 - brightness) / 100) * 0.8 }} />
       )}
@@ -686,14 +793,6 @@ export default function App() {
             <span className="dot" />
             {statusLabel}
           </span>
-          <button
-            className="icon-btn"
-            aria-label={fullscreen ? 'Quitter le plein écran' : 'Plein écran'}
-            title={fullscreen ? 'Quitter le plein écran' : 'Plein écran'}
-            onClick={() => setFullscreen((v) => !v)}
-          >
-            <Icon name={fullscreen ? 'compress' : 'expand'} size={18} />
-          </button>
           <button
             className="icon-btn"
             aria-label="Changer de thème"
@@ -714,7 +813,10 @@ export default function App() {
             <button
               key={t.id}
               className={`nav-btn${tab === t.id ? ' active' : ''}`}
-              onClick={() => setTab(t.id)}
+              onClick={() => {
+                if (t.id === 'dashboard' && tab === 'dashboard') armBarsHide(3000);
+                setTab(t.id);
+              }}
             >
               <span className="nav-ico">
                 <Icon name={t.icon} size={20} />
@@ -725,7 +827,10 @@ export default function App() {
           ))}
         </nav>
 
-        <main className="content">
+        <main
+          className={`content${tab === 'dashboard' ? ' tap-zone' : ''}`}
+          onClick={tab === 'dashboard' ? onDashboardTap : undefined}
+        >
           {tab === 'dashboard' && (
             <>
               {sleepLabel && (
@@ -758,11 +863,17 @@ export default function App() {
                   </div>
                 </div>
               )}
+              {updates.state === 'installing' && (
+                <div className="banner update">
+                  <Icon name="download" size={16} />
+                  <span>Mise à jour {updates.version} en cours d'installation… L'application redémarre toute seule.</span>
+                </div>
+              )}
               {updates.state === 'available' && (
                 <div className="banner update">
                   <Icon name="download" size={16} />
                   <span>Mise à jour {updates.version} disponible.</span>
-                  <button className="btn small primary" onClick={() => setTab('settings')}>Voir</button>
+                  <button className="btn small" onClick={() => { revealBars(); setTab('settings'); }}>Voir</button>
                 </div>
               )}
               <div className="grid">
@@ -787,6 +898,7 @@ export default function App() {
                         : waitingData
                           ? 'Connexion au PC…'
                           : 'En attente du PC…'}
+                  {' · '}Touchez l’écran pour afficher les menus
                 </p>
               )}
             </>
@@ -877,7 +989,7 @@ export default function App() {
                     className="input"
                     value={addrInput}
                     onChange={(e) => setAddrInput(e.target.value)}
-                    placeholder={`192.168.0.20:${DEFAULT_PORT}`}
+                    placeholder={`192.168.1.20:${DEFAULT_PORT}`}
                     inputMode="url"
                     autoCapitalize="off"
                     autoCorrect="off"
@@ -911,19 +1023,7 @@ export default function App() {
 
               <section>
                 <h2>Affichage</h2>
-                <p className="hint">Plein écran et luminosité de l'écran.</p>
-                <div className="setting-row">
-                  <span className="row-label">Plein écran</span>
-                  <button
-                    role="switch"
-                    aria-checked={fullscreen}
-                    aria-label="Plein écran"
-                    className={`switch${fullscreen ? ' on' : ''}`}
-                    onClick={() => setFullscreen((v) => !v)}
-                  >
-                    <span className="knob" />
-                  </button>
-                </div>
+                <p className="hint">Luminosité de l'écran. Le plein écran est toujours actif : les barres Android restent masquées.</p>
                 <div className="setting-row column">
                   <div className="slider-head">
                     <span className="row-label">Luminosité</span>
@@ -946,9 +1046,21 @@ export default function App() {
               <section>
                 <h2>Mises à jour</h2>
                 <p className="hint">
-                  L'application vérifie les nouvelles versions publiées sur GitHub Releases.
-                  Version actuelle : <strong>{APP_VERSION}</strong>.
+                  L'application vérifie GitHub et installe toute seule les nouvelles versions de l'interface,
+                  sans confirmation sur le téléphone. Version : <strong>{effectiveVersion}</strong>.
                 </p>
+                <div className="setting-row">
+                  <span className="row-label">Mises à jour automatiques</span>
+                  <button
+                    role="switch"
+                    aria-checked={autoUpdate}
+                    aria-label="Mises à jour automatiques"
+                    className={`switch${autoUpdate ? ' on' : ''}`}
+                    onClick={() => changeAutoUpdate(!autoUpdate)}
+                  >
+                    <span className="knob" />
+                  </button>
+                </div>
                 <form
                   className="connect-form"
                   onSubmit={(e) => {
@@ -966,17 +1078,27 @@ export default function App() {
                     spellCheck="false"
                     aria-label="Dépôt GitHub"
                   />
-                  <button className="btn primary" type="submit" disabled={updates.state === 'checking'}>
+                  <button className="btn primary" type="submit" disabled={updates.state === 'checking' || updates.state === 'installing'}>
                     <Icon name="refresh" size={16} />
                     {updates.state === 'checking' ? 'Vérification…' : 'Vérifier'}
                   </button>
                 </form>
+                {updates.state === 'installing' && (
+                  <p className="ok-text">
+                    <Icon name="download" size={14} /> Mise à jour {updates.version} en cours d'installation… L'application redémarre toute seule.
+                  </p>
+                )}
                 {updates.state === 'available' && (
                   <div className="update-box">
                     <div className="update-title">
                       <Icon name="download" size={16} /> Version {updates.version} disponible
                     </div>
                     {updates.notes && <pre className="notes">{updates.notes}</pre>}
+                    <p className="hint">
+                      {updates.webUrl
+                        ? "Si l'installation automatique est activée, l'application l'installe seule au prochain essai. Sinon, installez l'APK."
+                        : "Cette version modifie la partie Android : installez l'APK une fois à la main. Les mises à jour suivantes de l'interface seront automatiques."}
+                    </p>
                     <div className="update-actions">
                       <button className="btn primary" onClick={() => openExternal(updates.apkUrl || updates.pageUrl)}>
                         <Icon name="download" size={16} />
@@ -989,7 +1111,7 @@ export default function App() {
                   </div>
                 )}
                 {updates.state === 'uptodate' && (
-                  <p className="ok-text"><Icon name="check" size={14} /> Vous avez la dernière version ({APP_VERSION}).</p>
+                  <p className="ok-text"><Icon name="check" size={14} /> Vous avez la dernière version ({effectiveVersion}).</p>
                 )}
                 {updates.state === 'norepo' && (
                   <p className="hint">Aucune publication trouvée pour ce dépôt. Vérifiez le nom (format compte/nom).</p>
@@ -1003,7 +1125,16 @@ export default function App() {
                 <button className="btn" onClick={resetWidgets}>Réinitialiser les widgets</button>
               </section>
 
-              <p className="footnote center">Pitikapp Rea · {APP_VERSION}</p>
+              <section>
+                <h2>Configuration de départ</h2>
+                <p className="hint">Refaire les questions du premier lancement (adresse du PC, affichage, widgets, mises à jour).</p>
+                <button className="btn" onClick={openWizard}>
+                  <Icon name="refresh" size={16} />
+                  Refaire la configuration
+                </button>
+              </section>
+
+              <p className="footnote center">Pitikapp Rea · {effectiveVersion}</p>
             </div>
           )}
         </main>

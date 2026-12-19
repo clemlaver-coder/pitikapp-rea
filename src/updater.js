@@ -54,12 +54,15 @@ export async function checkForUpdate(repo, currentVersion) {
   if (!raw) return { state: 'error', repo: clean, message: 'Version introuvable dans la publication.' };
   const assets = Array.isArray(data.assets) ? data.assets : [];
   const apk = assets.find((a) => /\.apk$/i.test(a.name || ''));
+  // Archive de l'interface (dist Vite) pour la mise a jour automatique sans passer par l'installateur Android.
+  const web = assets.find((a) => /-web\.zip$/i.test(a.name || ''));
   const info = {
     repo: clean,
     version: raw.replace(/^v/i, ''),
     notes: (data.body || '').trim(),
     pageUrl: data.html_url || `https://github.com/${clean}/releases/latest`,
     apkUrl: apk ? apk.browser_download_url : null,
+    webUrl: web ? web.browser_download_url : null,
   };
   if (compareVersions(info.version, currentVersion) > 0) return { state: 'available', ...info };
   return { state: 'uptodate', ...info };

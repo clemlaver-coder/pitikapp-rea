@@ -39,6 +39,11 @@ jobs:
       - name: Construire l'interface web
         run: npm run build
 
+      - name: Créer l'archive web (mise à jour automatique)
+        run: |
+          cd dist
+          zip -q -r ../Pitikapp-Rea-web.zip .
+
       - name: Synchroniser Capacitor
         run: npx cap sync android
 
@@ -51,15 +56,29 @@ jobs:
       - name: Renommer l'APK
         run: cp android/app/build/outputs/apk/release/app-release.apk Pitikapp-Rea.apk
 
-      - name: Garder l'APK comme fichier à télécharger
+      - name: Garder les fichiers à télécharger
         uses: actions/upload-artifact@v4
         with:
-          name: Pitikapp-Rea-APK
-          path: Pitikapp-Rea.apk
+          name: Pitikapp-Rea
+          path: |
+            Pitikapp-Rea.apk
+            Pitikapp-Rea-web.zip
 
       - name: Publier la version GitHub
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: Pitikapp-Rea.apk
+          files: |
+            Pitikapp-Rea.apk
+            Pitikapp-Rea-web.zip
+          body: |
+            ## Téléchargement
+
+            - **Android 8 ou plus récent** : `Pitikapp-Rea.apk` (installation complète, à faire une fois).
+            - **Mise à jour automatique** : `Pitikapp-Rea-web.zip` est téléchargé et installé tout seul par l'application (interface seulement, aucune confirmation sur le téléphone).
+
+            ## Mises à jour
+
+            - L'application vérifie cette page GitHub toute seule et installe les nouvelles versions de l'interface.
+            - Un changement de la partie Android demande une seule installation de l'APK à la main.
           generate_release_notes: true
