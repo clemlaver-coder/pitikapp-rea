@@ -1,0 +1,308 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import si from 'systeminformation';
+import pkg from '../package.json' with { type: 'json' };
+
+const execFileAsync = promisify(execFile);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DIST = path.resolve(__dirname, '../dist');
+const EXTRA_TEMPS_SCRIPT = path.join(__dirname, 'read-extra-temps.ps1');
+const SERVER_VERSION = pkg.version;
+const PORT = Number(process.env.PORT) || 45800;
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json',
+};
+
+const httpServer = http.createServer((req, res) => {
+  if (!fs.existsSync(DIST)) {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end("Serveur Pitikapp actif. Lancez \"npm run build\" pour aussi servir l'interface web.");
+    return;
+  }
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Requete invalide');
+    return;
+  }
+  let file = path.join(DIST, urlPath === '/' ? 'index.html' : urlPath);
+  if (!file.startsWith(DIST)) {
+    res.writeHead(403);
+    res.end();
+    return;
+  }
+  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+  fs.createReadStream(file).pipe(res);
+});
+
+const wss = new WebSocketServer({ server: httpServer });
+
+let lastGpu = { model: 'GPU', usage: null, temp: null, fan: null, memUsed: null, memTotal: null };
+let lastNet = { rx: 0, tx: 0 };
+let lastDisk = { usage: 0, used: 0, size: 0 };
+let lastCpuTemp = { main: null, max: null };
+let lastCpu = { usage: 0, cores: 0, speed: 0 };
+let lastRam = { usage: 0, used: 0, total: 0 };
+const staticInfo = { hostname: os.hostname(), platform: `${os.type()} ${os.release()}` };
+
+function num(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+function positive(v) {
+  const n = num(v);
+  return n && n > 0 ? n : null;
+}
+function clamp(v) {
+  return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 0;
+}
+function cleanGpuName(s) {
+  return String(s).replace(/^(NVIDIA|AMD|Intel)\s+/i, '').replace(/\s*\(.*?\)\s*$/, '').trim() || 'GPU';
+}
+
+// ---------- Temperature fallbacks (CPU via PowerShell/WMI, GPU via nvidia-smi) ----------
+let tempFallbackOk = false;
+let tempFallbackFails = 0;
+let tempProbeNextAt = 0;
+let nvidiaOk = false;
+let nvidiaFails = 0;
+const nvidiaInfo = { name: null, temp: null, fan: null, usage: null, memUsed: null, memTotal: null };
+
+async function readTempFallback() {
+  try {
+    const { stdout } = await execFileAsync(
+      'powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', EXTRA_TEMPS_SCRIPT],
+      { timeout: 8000, windowsHide: true }
+    );
+    const line = stdout.trim().split(/\r?\n/).filter(Boolean).pop();
+    if (!line) return null;
+    const data = JSON.parse(line);
+    const cpu = positive(data.cpu);
+    if (cpu == null) return null;
+    return { cpu, max: positive(data.cpuMax) ?? cpu };
+  } catch {
+    return null;
+  }
+}
+
+async function readNvidia() {
+  try {
+    const { stdout } = await execFileAsync(
+      'nvidia-smi',
+      ['--query-gpu=name,temperature.gpu,fan.speed,utilization.gpu,memory.used,memory.total', '--format=csv,noheader,nounits'],
+      { timeout: 4000, windowsHide: true }
+    );
+    const first = stdout.trim().split(/\r?\n/)[0];
+    if (!first) return null;
+    const [name, temp, fan, usage, memUsed, memTotal] = first.split(',').map((x) => x.trim());
+    const r = {
+      name: name || null,
+      temp: positive(temp),
+      fan: num(fan),
+      usage: num(usage),
+      memUsed: num(memUsed),
+      memTotal: positive(memTotal),
+    };
+    if (r.name == null && r.temp == null && r.fan == null && r.usage == null) return null;
+    return r;
+  } catch {
+    return null;
+  }
+}
+
+async function pollTempsFallback() {
+  if (process.platform !== 'win32') return;
+  const now = Date.now();
+  if (now < tempProbeNextAt) return;
+  const wasOk = tempFallbackOk;
+  const r = await readTempFallback();
+  if (r) {
+    lastCpuTemp = { main: r.cpu, max: r.max };
+    tempFallbackOk = true;
+    tempFallbackFails = 0;
+    tempProbeNextAt = 0;
+    return;
+  }
+  if (wasOk) {
+    tempFallbackFails += 1;
+    if (tempFallbackFails >= 3) {
+      tempFallbackOk = false;
+      tempFallbackFails = 0;
+      tempProbeNextAt = Date.now() + 60000;
+    }
+  } else {
+    tempProbeNextAt = Date.now() + 60000; // nouvelle tentative dans 60 s
+  }
+}
+
+async function pollNvidia() {
+  if (!nvidiaOk) return;
+  const r = await readNvidia();
+  if (r) {
+    nvidiaInfo.name = r.name ?? nvidiaInfo.name;
+    nvidiaInfo.temp = r.temp;
+    nvidiaInfo.fan = r.fan;
+    nvidiaInfo.usage = r.usage;
+    nvidiaInfo.memUsed = r.memUsed;
+    nvidiaInfo.memTotal = r.memTotal ?? nvidiaInfo.memTotal;
+    nvidiaFails = 0;
+  } else if (++nvidiaFails >= 3) {
+    nvidiaOk = false;
+    nvidiaInfo.temp = null;
+    nvidiaInfo.fan = null;
+    nvidiaInfo.usage = null;
+  }
+}
+
+// ---------- Stats collection ----------
+let collecting = false;
+async function collect() {
+  if (collecting) return;
+  collecting = true;
+  try {
+    await collectOnce();
+  } finally {
+    collecting = false;
+  }
+}
+
+async function collectOnce() {
+  const tasks = [
+    si.currentLoad().then((l) => {
+      lastCpu.usage = clamp(l.currentLoad);
+      lastCpu.cores = l.cpus?.length || os.cpus().length;
+    }).catch(() => {}),
+    si.cpuTemperature().then((t) => {
+      const main = positive(t.main);
+      if (main != null) {
+        lastCpuTemp = { main, max: positive(t.max) ?? main };
+      }
+    }).catch(() => {}),
+    si.cpu().then((c) => {
+      lastCpu.speed = num(c.speed) ?? lastCpu.speed;
+    }).catch(() => {}),
+    si.mem().then((m) => {
+      lastRam = { usage: m.total ? (m.used / m.total) * 100 : 0, used: m.active ?? m.used, total: m.total };
+    }).catch(() => {}),
+    si.graphics().then((g) => {
+      const controllers = g.controllers || [];
+      const c = controllers.find((x) => positive(x.temperatureGpu) != null || x.vram > 0 || x.utilizationGpu != null) || controllers[0];
+      const siModel = c && (c.model || c.name) ? cleanGpuName(c.model || c.name) : null;
+      const nvModel = nvidiaInfo.name ? cleanGpuName(nvidiaInfo.name) : null;
+      lastGpu = {
+        model: (siModel && siModel !== 'GPU' ? siModel : null) || nvModel || lastGpu.model || 'GPU',
+        usage: num(c?.utilizationGpu) ?? nvidiaInfo.usage ?? lastGpu.usage,
+        temp: positive(c?.temperatureGpu) ?? nvidiaInfo.temp ?? lastGpu.temp,
+        fan: num(c?.fanSpeed) ?? nvidiaInfo.fan ?? lastGpu.fan,
+        memUsed: num(c?.memoryUsed) ?? num(c?.vramUsed) ?? nvidiaInfo.memUsed ?? lastGpu.memUsed,
+        memTotal: num(c?.memoryTotal) ?? positive(c?.vram) ?? nvidiaInfo.memTotal ?? lastGpu.memTotal,
+      };
+    }).catch(() => {}),
+    si.networkStats().then((n) => {
+      const list = Array.isArray(n) ? n : [n];
+      lastNet = {
+        rx: list.reduce((a, x) => a + Math.max(0, x.rx_sec || 0), 0),
+        tx: list.reduce((a, x) => a + Math.max(0, x.tx_sec || 0), 0),
+      };
+    }).catch(() => {}),
+    si.fsSize().then((f) => {
+      const d = (f || []).find((x) => /^[A-Z]:\\?$/.test(x.mount || '')) || (f || [])[0];
+      if (d && d.size) lastDisk = { usage: (d.used / d.size) * 100, used: d.used, size: d.size };
+    }).catch(() => {}),
+  ];
+  await Promise.all(tasks);
+}
+
+function payload() {
+  // nvidia-smi sert de secours et accelere le premier affichage des valeurs GPU.
+  const nvModel = nvidiaInfo.name ? cleanGpuName(nvidiaInfo.name) : null;
+  const gpu = {
+    model: (lastGpu.model && lastGpu.model !== 'GPU' ? lastGpu.model : null) || nvModel || lastGpu.model || 'GPU',
+    usage: lastGpu.usage ?? nvidiaInfo.usage ?? null,
+    temp: lastGpu.temp ?? nvidiaInfo.temp ?? null,
+    fan: lastGpu.fan ?? nvidiaInfo.fan ?? null,
+    memUsed: lastGpu.memUsed ?? nvidiaInfo.memUsed ?? null,
+    memTotal: lastGpu.memTotal ?? nvidiaInfo.memTotal ?? null,
+  };
+  return JSON.stringify({
+    type: 'stats',
+    version: SERVER_VERSION,
+    time: Date.now(),
+    hostname: staticInfo.hostname,
+    platform: staticInfo.platform,
+    uptime: os.uptime(),
+    cpu: { ...lastCpu, temp: lastCpuTemp.main, tempMax: lastCpuTemp.max },
+    ram: lastRam,
+    gpu,
+    net: lastNet,
+    disk: lastDisk,
+  });
+}
+
+let firstCollectDone = false;
+function broadcast() {
+  const data = payload();
+  for (const client of wss.clients) {
+    if (client.readyState === 1) client.send(data);
+  }
+}
+wss.on('connection', (ws) => {
+  // Les valeurs ne sont envoyees qu'une fois la premiere lecture terminee (pas de valeurs vides).
+  if (firstCollectDone) ws.send(payload());
+});
+
+httpServer.listen(PORT, '0.0.0.0', () => {
+  const addrs = Object.values(os.networkInterfaces())
+    .flat()
+    .filter((i) => i && i.family === 'IPv4' && !i.internal)
+    .map((i) => i.address);
+  console.log(`Pitikapp Rea - serveur v${SERVER_VERSION} sur le port ${PORT}`);
+  console.log(`Ordinateur : ${staticInfo.hostname}`);
+  for (const a of addrs) console.log(`Adresse a saisir dans l'appli : ${a}:${PORT}`);
+  console.log(`Interface web : http://${addrs[0] || 'localhost'}:${PORT}`);
+});
+
+await collect();
+firstCollectDone = true;
+broadcast();
+setInterval(() => { collect(); }, 1000);
+setInterval(() => { pollNvidia(); }, 2000);
+setInterval(() => { pollTempsFallback(); }, 5000);
+setInterval(() => { broadcast(); }, 1000);
+
+// Sondes de temperatures en arriere-plan : elles ne bloquent pas le demarrage du serveur.
+Promise.all([readTempFallback(), readNvidia()]).then(([fbInit, nvInit]) => {
+  if (fbInit) {
+    tempFallbackOk = true;
+    lastCpuTemp = { main: fbInit.cpu, max: fbInit.max };
+  } else {
+    tempProbeNextAt = Date.now() + 60000;
+  }
+  if (nvInit) {
+    nvidiaOk = true;
+    Object.assign(nvidiaInfo, nvInit);
+  }
+  const gpuTemp = nvidiaInfo.temp ?? lastGpu.temp;
+  console.log(
+    `Temperature CPU : ${lastCpuTemp.main != null ? lastCpuTemp.main + ' C' : 'non disponible (lancez start-server-admin.bat ou installez LibreHardwareMonitor)'}`
+  );
+  console.log(`Temperature GPU : ${gpuTemp != null ? gpuTemp + ' C' : 'non disponible'}`);
+});

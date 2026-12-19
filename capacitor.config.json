@@ -1,0 +1,12 @@
+{
+  "appId": "com.pitik.rea",
+  "appName": "Pitikapp",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}
