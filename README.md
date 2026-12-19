@@ -1,6 +1,5 @@
 # Pitikapp Rea
 
-**Description courte (pour la case « About » de GitHub) :**
 Refonte React de Pitikapp Remote Dashboard : un tableau de bord PC sur votre téléphone avec les vraies valeurs (utilisation, températures, ventilateur, mémoire, réseau), personnalisable, en plein écran, avec luminosité réglable et mises à jour GitHub.
 
 Pitikapp Rea transforme un vieux téléphone ou une tablette Android en écran de surveillance pour votre PC.
