@@ -13,6 +13,8 @@ import SetupWizard from './SetupWizard.jsx';
 
 const DEFAULT_PORT = 45800;
 const SLEEP_AFTER_MS = 4500;
+// Version minimale du serveur PC qui partage la disposition des widgets.
+const SYNC_MIN_SERVER_VERSION = '1.4.0';
 const LS = {
   theme: 'pitikapp.theme',
   widgets: 'pitikapp.widgets',
@@ -305,6 +307,8 @@ export default function App() {
   const widgetsRef = useRef(widgets);
   // Disposition choisie dans l'assistant : envoyee au serveur des que la connexion s'ouvre.
   const pendingLayoutRef = useRef(null);
+  // Vrai quand l'assistant a ete ouvert par « Refaire la configuration ».
+  const wizardReplacesRef = useRef(false);
   brightnessRef.current = brightness;
   widgetsRef.current = widgets;
 
@@ -618,6 +622,7 @@ export default function App() {
   const disconnectPc = useCallback(() => {
     closeSocket();
     pendingLayoutRef.current = null;
+    wizardReplacesRef.current = false;
     wasOnlineRef.current = false;
     setSavedAddress('');
     setTargetAddr('');
@@ -640,8 +645,14 @@ export default function App() {
     if (Array.isArray(result.widgets)) {
       widgetsRef.current = result.widgets;
       setWidgets(result.widgets);
-      pendingLayoutRef.current = result.demo ? null : result.widgets;
+      // Le choix de l'assistant est envoye au serveur :
+      // - sur le telephone (application Android) ;
+      // - sur le PC seulement avec « Refaire la configuration », pas a la premiere
+      //   ouverture d'un navigateur, pour ne pas ecraser la disposition enregistree.
+      const publishWizard = !result.demo && (hasNative || wizardReplacesRef.current);
+      pendingLayoutRef.current = publishWizard ? result.widgets : null;
     }
+    wizardReplacesRef.current = false;
     setAutoUpdate(result.autoUpdate);
     save(LS.autoUpdate, result.autoUpdate);
     const clean = cleanRepo(result.repo || DEFAULT_UPDATE_REPO);
@@ -655,9 +666,10 @@ export default function App() {
     }
     setAddrInput(result.address);
     connect(result.address);
-  }, [connect, startDemo]);
+  }, [connect, startDemo, hasNative]);
 
   const openWizard = () => {
+    wizardReplacesRef.current = true;
     setBarsVisible(false);
     setShowWizard(true);
   };
@@ -826,6 +838,9 @@ export default function App() {
             ? 'Mode démo'
             : 'Non configuré';
   const statusKind = live && !stale ? 'ok' : waitingData ? 'warn' : sleepLabel ? 'warn' : conn === 'error' ? 'err' : 'demo';
+  // Serveur PC plus ancien que l'interface : il ignore les changements de widgets.
+  const serverVersion = online && stats.version ? String(stats.version) : '';
+  const serverOutdated = !!serverVersion && compareVersions(serverVersion, SYNC_MIN_SERVER_VERSION) < 0;
 
   // ---------- Widgets ----------
   // Chaque changement local est aussi envoye au serveur PC pour les autres appareils.
@@ -1038,6 +1053,13 @@ export default function App() {
               <section>
                 <h2>Personnaliser</h2>
                 <p className="hint">{previewNote}</p>
+                {serverOutdated && (
+                  <p className="err-text">
+                    Le serveur du PC utilise encore la version {serverVersion} : les changements de widgets ne partent pas vers le
+                    téléphone. Sur le PC, fermez la fenêtre du serveur, relancez <code>server/start-server.bat</code>, puis
+                    actualisez cette page.
+                  </p>
+                )}
                 {widgets.length > 0 ? (
                   <div className="preview-box">
                     <div className="grid">
@@ -1148,6 +1170,12 @@ export default function App() {
                     <button className="btn small" onClick={startDemo}>Utiliser le mode démo</button>
                   ) : null}
                 </div>
+                {serverOutdated && (
+                  <p className="err-text">
+                    Serveur du PC en version {serverVersion} : relancez <code>server/start-server.bat</code> sur le PC pour que
+                    les réglages des widgets soient partagés avec le téléphone.
+                  </p>
+                )}
               </section>
 
               <section>
