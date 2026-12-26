@@ -37,6 +37,8 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Le telephone reste fixe dans le boitier du PC : l'ecran ne doit jamais s'eteindre.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         EdgeToEdge.enable(this);
         hideSystemBars();
         if (getBridge() != null && getBridge().getWebView() != null) {
@@ -156,6 +158,12 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public String getWebVersion() {
             return activeWebVersion();
+        }
+
+        /** Version de l'APK installe (partie Android). */
+        @JavascriptInterface
+        public String getApkVersion() {
+            return apkVersionName();
         }
 
         /**

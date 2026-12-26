@@ -283,6 +283,16 @@ export default function App() {
     } catch {}
     return '';
   });
+  // Version de l'APK installe (partie Android) : elle peut rester plus ancienne que l'interface web.
+  const [apkVersion] = useState(() => {
+    try {
+      if (native && typeof native.getApkVersion === 'function') {
+        const v = String(native.getApkVersion() || '').trim();
+        if (v) return v;
+      }
+    } catch {}
+    return APP_VERSION;
+  });
   const effectiveVersion = compareVersions(webVersion, APP_VERSION) > 0 ? webVersion : APP_VERSION;
   const effectiveVersionRef = useRef(effectiveVersion);
   effectiveVersionRef.current = effectiveVersion;
@@ -309,6 +319,38 @@ export default function App() {
         n.setFullscreen(true);
       } catch {}
     }
+  }, []);
+
+  // ---------- Écran toujours allumé (secours côté web) ----------
+  // Le code Android garde l'écran allumé ; cette veille d'écran (Wake Lock) sert aussi
+  // quand seule l'interface web a été mise à jour sur un ancien APK.
+  useEffect(() => {
+    let sentinel = null;
+    let cancelled = false;
+    const request = async () => {
+      if (cancelled || document.visibilityState !== 'visible') return;
+      if (typeof navigator === 'undefined' || !navigator.wakeLock || !navigator.wakeLock.request) return;
+      try {
+        sentinel = await navigator.wakeLock.request('screen');
+        sentinel.addEventListener('release', () => {
+          sentinel = null;
+        });
+      } catch {}
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible' && !sentinel) request();
+    };
+    request();
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVis);
+      if (sentinel) {
+        try {
+          sentinel.release();
+        } catch {}
+      }
+    };
   }, []);
 
   // ---------- Luminosité ----------
@@ -507,7 +549,7 @@ export default function App() {
     setStats(makeEmptyStats());
     setHistory({});
     setRevealed(false);
-        setAddrError('');
+    setAddrError('');
     setTab('dashboard');
     setBarsVisible(false);
     setShowWizard(true);
@@ -583,10 +625,8 @@ export default function App() {
 
   const onDashboardTap = (e) => {
     const el = e.target;
-    if (el && el.closest && el.closest('button, a, input, select, textarea, label')) {
-      if (!barsVisible) revealBars();
-      return;
-    }
+    // Un bouton visible (bandeau, « Voir »...) agit directement, même quand les barres sont masquées.
+    if (el && el.closest && el.closest('button, a, input, select, textarea, label')) return;
     if (barsVisible) hideBars();
     else revealBars();
   };
@@ -1047,7 +1087,8 @@ export default function App() {
                 <h2>Mises à jour</h2>
                 <p className="hint">
                   L'application vérifie GitHub et installe toute seule les nouvelles versions de l'interface,
-                  sans confirmation sur le téléphone. Version : <strong>{effectiveVersion}</strong>.
+                  sans confirmation sur le téléphone. Interface : <strong>{effectiveVersion}</strong> · APK :{' '}
+                  <strong>{apkVersion}</strong>.
                 </p>
                 <div className="setting-row">
                   <span className="row-label">Mises à jour automatiques</span>
@@ -1112,6 +1153,15 @@ export default function App() {
                 )}
                 {updates.state === 'uptodate' && (
                   <p className="ok-text"><Icon name="check" size={14} /> Vous avez la dernière version ({effectiveVersion}).</p>
+                )}
+                {updates.state === 'uptodate' && updates.apkUrl && compareVersions(updates.version, apkVersion) > 0 && (
+                  <p className="hint">
+                    Un APK plus récent ({updates.version}) existe pour la partie Android :{' '}
+                    <button className="link-btn" onClick={() => openExternal(updates.apkUrl)}>
+                      Télécharger l'APK
+                    </button>{' '}
+                    (installation à faire une fois à la main).
+                  </p>
                 )}
                 {updates.state === 'norepo' && (
                   <p className="hint">Aucune publication trouvée pour ce dépôt. Vérifiez le nom (format compte/nom).</p>

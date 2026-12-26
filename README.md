@@ -13,7 +13,8 @@ Pensé pour un téléphone ou une tablette installé dans le boîtier du PC : on
 - **Tableau de bord clair** : widgets avec jauge, valeur et mini-graphique.
 - **Températures** : température du processeur, température de la carte graphique, ventilateur GPU et carte « Températures » qui regroupe tout.
 - **Onglet Personnaliser** : aperçu en direct du tableau de bord, valeur réelle affichée sur chaque widget, ajout, retrait, taille (petit ou large) et ordre des widgets. Nouveaux widgets : ventilateur GPU et mémoire GPU.
-- **Mode boîtier (écran fixe)** : pour un téléphone ou une tablette installé dans le boîtier du PC et qu'on ne touche plus. Les barres du haut et du bas (onglets et réglages) et les barres Android sont masquées : seul le tableau de bord s'affiche, en plein écran. Touchez une fois l'écran pour faire apparaître les barres du haut et du bas ; sur le tableau de bord, elles se cachent toutes seules après quelques secondes.
+- **Mode boîtier (écran fixe)** : pour un téléphone ou une tablette installé dans le boîtier du PC et qu'on ne touche plus. Les barres du haut et du bas (onglets et réglages) et les barres Android sont masquées : seul le tableau de bord s'affiche, en plein écran. Touchez une fois l'écran pour faire apparaître les barres du haut et du bas ; sur le tableau de bord, elles se cachent toutes seules après quelques secondes. Si le téléphone redémarre (coupure de courant), rouvrez l'application une fois : Android ne relance pas les applications tout seul.
+- **Écran toujours allumé** : l'application empêche le téléphone de passer en veille. L'écran reste allumé en permanence, sans réglage à faire dans Android.
 - **Luminosité réglable** : curseur de 10 % à 100 %, appliqué à l'écran du téléphone.
 - **Écran noir en veille** : quand le PC se met en veille, s'éteint ou reste injoignable, l'application n'affiche plus rien (même si le PC dort déjà au lancement). Elle se reconnecte seule au réveil. Touchez l'écran noir pour revenir au tableau de bord.
 - **Mode démo** : valeurs simulées, uniquement si vous le choisissez (bouton « Essayer sans PC »).
@@ -51,6 +52,7 @@ L'application compare la version de l'interface (`version` dans `package.json`, 
 - L'application vérifie GitHub toute seule : au lancement, au retour au premier plan et toutes les 3 heures.
 - Si la nouvelle version contient `Pitikapp-Rea-web.zip`, l'application Android la télécharge, remplace son interface et redémarre : aucune touche à l'écran, aucune confirmation Android.
 - Elle utilise ensuite cette nouvelle interface (stockée dans le dossier privé de l'application) tant qu'elle est plus récente que celle de l'APK installé. Si un APK plus récent est installé un jour, l'interface de l'APK reprend le dessus.
+- Si l'APK installé est plus ancien que la dernière publication, **Réglages → Mises à jour** affiche « Un APK plus récent existe » avec le bouton **Télécharger l'APK** (installation unique à faire à la main). L'écran reste allumé même avant cette installation grâce à la veille d'écran (Wake Lock) intégrée à l'interface.
 
 ### Mise à jour de la partie Android (APK)
 
@@ -59,7 +61,7 @@ L'application compare la version de l'interface (`version` dans `package.json`, 
 
 ### Publier une nouvelle version
 
-1. Augmentez `version` dans `package.json` (exemple : de `1.3.0` à `1.4.0` pour une mise à jour d'interface seule) et, si le code Android change, `versionName` et `versionCode` dans `android/app/build.gradle`.
+1. Augmentez `version` dans `package.json` et, dans `android/app/build.gradle`, mettez le même numéro dans `versionName` et ajoutez 1 à `versionCode` (exemple : `1.3.1` → `1.4.0`, `versionCode` 5 → 6). L'APK publié porte ainsi toujours le numéro de la publication.
 2. Faites un commit, puis poussez une étiquette : `git tag v1.4.0 && git push origin v1.4.0`.
 3. Le workflow GitHub Actions construit l'APK signé et l'archive `Pitikapp-Rea-web.zip`, puis crée la publication GitHub avec les deux fichiers et les notes de version.
 4. Les téléphones configurés installent l'archive web tout seuls à la vérification suivante (dans les 3 heures, ou tout de suite au retour au premier plan).

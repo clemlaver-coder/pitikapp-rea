@@ -911,23 +911,24 @@ button:disabled {
 }
 .app.kiosk .content {
   padding: max(10px, env(safe-area-inset-top)) 0 max(12px, env(safe-area-inset-bottom));
+}
+.app.kiosk .content.tap-zone {
   cursor: pointer;
 }
 .app.kiosk:not(.bars-visible) .topbar,
 .app.kiosk:not(.bars-visible) .nav {
   display: none;
 }
+/* Les barres restent dans le flux de la page : elles ne cachent aucun widget. */
 .app.kiosk.bars-visible .topbar {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 40;
   box-shadow: var(--shadow);
 }
 .app.kiosk.bars-visible .nav {
   z-index: 40;
   box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.28);
+}
+.app.kiosk.bars-visible .content {
+  padding-bottom: calc(92px + env(safe-area-inset-bottom));
 }
 @media (min-width: 860px) {
   .app.kiosk .shell {
@@ -936,13 +937,8 @@ button:disabled {
   .app.kiosk .content {
     padding: 14px 0 24px;
   }
-  .app.kiosk.bars-visible .nav {
-    position: fixed;
-    left: 14px;
-    bottom: 14px;
-    margin: 0;
-    z-index: 40;
-    box-shadow: var(--shadow);
+  .app.kiosk.bars-visible .content {
+    padding: 22px 0 48px;
   }
 }
 
