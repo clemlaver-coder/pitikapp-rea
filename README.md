@@ -13,6 +13,7 @@ Pensé pour un téléphone ou une tablette installé dans le boîtier du PC : on
 - **Tableau de bord clair** : widgets avec jauge, valeur et mini-graphique.
 - **Températures** : température du processeur, température de la carte graphique, ventilateur GPU et carte « Températures » qui regroupe tout.
 - **Onglet Personnaliser** : aperçu en direct du tableau de bord, valeur réelle affichée sur chaque widget, ajout, retrait, taille (petit ou large) et ordre des widgets. Nouveaux widgets : ventilateur GPU et mémoire GPU.
+- **Réglages partagés depuis le PC** : chaque changement de widgets (ordre, taille, ajout, retrait) fait sur un appareil est envoyé au serveur du PC et appliqué tout de suite aux autres appareils connectés. Le téléphone dans le boîtier se met à jour sans être touché. La disposition est enregistrée dans `server/layout.json` et renvoyée au téléphone à chaque connexion (mise à jour, redémarrage du PC ou du serveur).
 - **Mode boîtier (écran fixe)** : pour un téléphone ou une tablette installé dans le boîtier du PC et qu'on ne touche plus. Les barres du haut et du bas (onglets et réglages) et les barres Android sont masquées : seul le tableau de bord s'affiche, en plein écran. Touchez une fois l'écran pour faire apparaître les barres du haut et du bas ; sur le tableau de bord, elles se cachent toutes seules après quelques secondes. Si le téléphone redémarre (coupure de courant), rouvrez l'application une fois : Android ne relance pas les applications tout seul.
 - **Écran toujours allumé** : l'application empêche le téléphone de passer en veille. L'écran reste allumé en permanence, sans réglage à faire dans Android.
 - **Luminosité réglable** : curseur de 10 % à 100 %, appliqué à l'écran du téléphone.
@@ -28,6 +29,9 @@ Pensé pour un téléphone ou une tablette installé dans le boîtier du PC : on
 3. Ouvrez l'application. Au premier lancement, l'assistant pose toutes les questions : adresse du PC (affichée sur le PC), thème, luminosité, widgets à afficher et mises à jour automatiques. À la fin, le tableau de bord s'affiche en plein écran, sans barres.
    Le PC et le téléphone doivent être sur le même Wi-Fi.
 4. Plus tard, pour changer un réglage : touchez une fois l'écran, les barres du haut et du bas apparaissent (Tableau de bord, Personnaliser, Réglages). Sur le tableau de bord, elles se cachent seules après quelques secondes. Pour tout reconfigurer : **Réglages → Refaire la configuration**.
+5. Pour changer l'ordre ou la taille des widgets sans toucher le téléphone : sur le PC, ouvrez `http://adresse-du-PC:45800` dans le navigateur (l'adresse est affichée dans la fenêtre du serveur), onglet **Personnaliser**. Le téléphone suit tout de suite.
+
+> Après une mise à jour du projet sur le PC, fermez la fenêtre du serveur et relancez `server/start-server.bat` : le serveur PC ne se met pas à jour tout seul.
 
 > L'APK signé et l'archive web sont joints aux [publications GitHub](https://github.com/clemlaver-coder/pitikapp-rea/releases/latest). Le fichier local `Pitikapp-Rea.apk` est ignoré par Git ; le dépôt contient tout le code pour le reconstruire.
 
@@ -114,4 +118,5 @@ Pour installer une version sur un téléphone qui a déjà l'ancien APK de test 
 - Serveur : Node.js, `systeminformation`, `ws` (WebSocket sur le port 45800).
 - Mobile : Capacitor 9. Le pont natif `PitikNav` (Java) gère le plein écran permanent, la luminosité, l'ouverture des liens et la mise à jour automatique de l'interface (`PitikNav.installWebUpdate`).
 - Mises à jour : API GitHub `releases/latest` (aucune clé nécessaire). L'archive web est téléchargée par le code Java, vérifiée (taille, chemins, `index.html`) puis servie par Capacitor depuis le dossier privé de l'application.
+- Réglages partagés : messages WebSocket `layout` (liste ordonnée des widgets avec leur taille), enregistrés dans `server/layout.json` et renvoyés à chaque appareil connecté. Le téléphone n'envoie jamais de disposition vide : c'est le navigateur du PC qui envoie la sienne le premier.
 - Aucune donnée ne quitte le réseau local, sauf la vérification de version qui interroge GitHub.

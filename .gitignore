@@ -1,5 +1,7 @@
 node_modules/
 dist/
+server/layout.json
+server/layout.json.tmp
 *.apk
 android/.gradle/
 android/build/

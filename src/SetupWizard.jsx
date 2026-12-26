@@ -210,7 +210,8 @@ export default function SetupWizard({ initial, theme, setTheme, brightness, setB
             <h1>Widgets à afficher</h1>
             <p className="setup-lead">
               Choisissez ce que le tableau de bord montre. Vous pourrez ajouter, retirer, agrandir et
-              réordonner les widgets plus tard (touchez l'écran, puis « Personnaliser »).
+              réordonner les widgets plus tard, depuis le PC (onglet « Personnaliser » dans le navigateur)
+              ou en touchant une fois l'écran puis « Personnaliser ».
             </p>
             <div className="list wizard-widgets">
               {CATALOG_KEYS.map((type) => {

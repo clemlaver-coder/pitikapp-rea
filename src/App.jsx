@@ -55,6 +55,37 @@ function parseAddress(input) {
   return s;
 }
 
+// Nettoie une liste de widgets venue d'un autre appareil (PC ou telephone).
+// Renvoie null si la liste ne contient aucun widget connu.
+function sanitizeWidgets(input) {
+  if (!Array.isArray(input)) return null;
+  const out = [];
+  const seenTypes = new Set();
+  const seenIds = new Set();
+  for (const raw of input) {
+    if (!raw || typeof raw !== 'object') continue;
+    const type = String(raw.type || '');
+    if (!WIDGET_CATALOG[type] || seenTypes.has(type)) continue;
+    let id = typeof raw.id === 'string' ? raw.id.slice(0, 60) : '';
+    if (!id || seenIds.has(id)) id = `w${Date.now()}${out.length}`;
+    seenIds.add(id);
+    seenTypes.add(type);
+    out.push({ id, type, wide: !!raw.wide });
+    if (out.length >= 40) break;
+  }
+  if (input.length > 0 && out.length === 0) return null;
+  return out;
+}
+
+// Meme ordre, memes widgets et memes tailles (les identifiants internes n'importent pas).
+function sameWidgets(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].type !== b[i].type || !!a[i].wide !== !!b[i].wide) return false;
+  }
+  return true;
+}
+
 function widgetPercent(def, value) {
   if (value == null) return 0;
   if (def.max) return Math.min(100, Math.max(0, (value / def.max) * 100));
@@ -271,7 +302,11 @@ export default function App() {
   const brightnessRef = useRef(brightness);
   const hideTimerRef = useRef(null);
   const installingRef = useRef(false);
+  const widgetsRef = useRef(widgets);
+  // Disposition choisie dans l'assistant : envoyee au serveur des que la connexion s'ouvre.
+  const pendingLayoutRef = useRef(null);
   brightnessRef.current = brightness;
+  widgetsRef.current = widgets;
 
   const native = typeof window !== 'undefined' && window.PitikNav ? window.PitikNav : null;
   const hasNative = !!native && !!(native.setFullscreen || native.setBrightness);
@@ -425,6 +460,43 @@ export default function App() {
     autoRef.current = false;
   }, []);
 
+  // Envoie la disposition des widgets au serveur PC : les autres appareils connectes
+  // (le telephone dans le boitier) l'appliquent tout de suite, sans etre touches.
+  const sendLayout = useCallback((list) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== 1) return false;
+    try {
+      ws.send(JSON.stringify({ type: 'layout', widgets: list }));
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  // Disposition recue du serveur PC.
+  const onLayoutMessage = useCallback((msg) => {
+    // Choix qui vient d'etre fait dans l'assistant : il remplace la disposition du serveur.
+    const pending = pendingLayoutRef.current;
+    if (pending) {
+      pendingLayoutRef.current = null;
+      sendLayout(pending);
+      return;
+    }
+    if (Array.isArray(msg.widgets)) {
+      const clean = sanitizeWidgets(msg.widgets);
+      if (clean && !sameWidgets(clean, widgetsRef.current)) {
+        widgetsRef.current = clean;
+        setWidgets(clean);
+      }
+      return;
+    }
+    // Premiere utilisation (aucune disposition enregistree) : le navigateur du PC
+    // (sans l'application Android) envoie la sienne pour que le telephone la recoive.
+    if (msg.widgets == null && !hasNative) {
+      sendLayout(widgetsRef.current);
+    }
+  }, [hasNative, sendLayout]);
+
   // ---------- Connexion au serveur PC ----------
   const connect = useCallback((rawAddress, opts = {}) => {
     const addr = parseAddress(rawAddress);
@@ -485,6 +557,8 @@ export default function App() {
           setDataReady(true);
           setStats(msg);
           pushHistory(msg);
+        } else if (msg && msg.type === 'layout') {
+          onLayoutMessage(msg);
         }
       } catch {}
     };
@@ -508,7 +582,7 @@ export default function App() {
         setConn('error');
       }
     };
-  }, [closeSocket, pushHistory]);
+  }, [closeSocket, pushHistory, onLayoutMessage]);
 
   useEffect(() => {
     connectRef.current = connect;
@@ -531,6 +605,7 @@ export default function App() {
   // Mode démo choisi explicitement par l'utilisateur (valeurs simulées).
   const startDemo = useCallback(() => {
     closeSocket();
+    pendingLayoutRef.current = null;
     wasOnlineRef.current = false;
     setStats(makeEmptyStats());
     setHistory({});
@@ -542,6 +617,7 @@ export default function App() {
   // Oublie le PC enregistré et revient à l'écran de connexion.
   const disconnectPc = useCallback(() => {
     closeSocket();
+    pendingLayoutRef.current = null;
     wasOnlineRef.current = false;
     setSavedAddress('');
     setTargetAddr('');
@@ -561,7 +637,11 @@ export default function App() {
   const finishWizard = useCallback((result) => {
     save(LS.onboarded, true);
     setShowWizard(false);
-    if (Array.isArray(result.widgets)) setWidgets(result.widgets);
+    if (Array.isArray(result.widgets)) {
+      widgetsRef.current = result.widgets;
+      setWidgets(result.widgets);
+      pendingLayoutRef.current = result.demo ? null : result.widgets;
+    }
     setAutoUpdate(result.autoUpdate);
     save(LS.autoUpdate, result.autoUpdate);
     const clean = cleanRepo(result.repo || DEFAULT_UPDATE_REPO);
@@ -748,11 +828,20 @@ export default function App() {
   const statusKind = live && !stale ? 'ok' : waitingData ? 'warn' : sleepLabel ? 'warn' : conn === 'error' ? 'err' : 'demo';
 
   // ---------- Widgets ----------
-  const addWidget = (type) => setWidgets((w) => [...w, { id: `w${Date.now()}`, type, wide: WIDGET_CATALOG[type]?.custom === 'temps' }]);
-  const removeWidget = (id) => setWidgets((w) => w.filter((x) => x.id !== id));
-  const toggleWide = (id) => setWidgets((w) => w.map((x) => (x.id === id ? { ...x, wide: !x.wide } : x)));
+  // Chaque changement local est aussi envoye au serveur PC pour les autres appareils.
+  const changeWidgets = (updater) => {
+    const prev = widgetsRef.current;
+    const next = typeof updater === 'function' ? updater(prev) : updater;
+    if (next === prev || !Array.isArray(next)) return;
+    widgetsRef.current = next;
+    setWidgets(next);
+    sendLayout(next);
+  };
+  const addWidget = (type) => changeWidgets((w) => [...w, { id: `w${Date.now()}`, type, wide: WIDGET_CATALOG[type]?.custom === 'temps' }]);
+  const removeWidget = (id) => changeWidgets((w) => w.filter((x) => x.id !== id));
+  const toggleWide = (id) => changeWidgets((w) => w.map((x) => (x.id === id ? { ...x, wide: !x.wide } : x)));
   const moveWidget = (id, dir) => {
-    setWidgets((w) => {
+    changeWidgets((w) => {
       const i = w.findIndex((x) => x.id === id);
       const j = i + dir;
       if (i < 0 || j < 0 || j >= w.length) return w;
@@ -761,7 +850,7 @@ export default function App() {
       return copy;
     });
   };
-  const resetWidgets = () => setWidgets(DEFAULT_WIDGETS);
+  const resetWidgets = () => changeWidgets(DEFAULT_WIDGETS);
 
   const activeTypes = useMemo(() => new Set(widgets.map((w) => w.type)), [widgets]);
   const dispo = Object.keys(WIDGET_CATALOG).filter((k) => !activeTypes.has(k));
@@ -964,7 +1053,7 @@ export default function App() {
 
               <section>
                 <h2>Mes widgets</h2>
-                <p className="hint">Valeurs en direct. Réorganisez, agrandissez ou retirez chaque widget.</p>
+                <p className="hint">Valeurs en direct. Réorganisez, agrandissez ou retirez chaque widget : le changement s'applique tout de suite au téléphone et aux autres appareils connectés.</p>
                 <div className="list">
                   {widgets.map((w, i) => {
                     const info = widgetLive(w.type, stats);

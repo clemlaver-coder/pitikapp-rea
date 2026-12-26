@@ -15,6 +15,8 @@ const DIST = path.resolve(__dirname, '../dist');
 const EXTRA_TEMPS_SCRIPT = path.join(__dirname, 'read-extra-temps.ps1');
 const SERVER_VERSION = pkg.version;
 const PORT = Number(process.env.PORT) || 45800;
+const LAYOUT_FILE = process.env.PITIK_LAYOUT_FILE || path.join(__dirname, 'layout.json');
+const MAX_LAYOUT_WIDGETS = 40;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -264,9 +266,77 @@ function broadcast() {
     if (client.readyState === 1) client.send(data);
   }
 }
+
+// ---------- Disposition des widgets partagee entre le PC et le telephone ----------
+// Le navigateur du PC et l'application du telephone envoient ici chaque changement
+// (ordre, taille, widgets affiches). Le serveur garde la derniere disposition et la
+// renvoie a chaque appareil qui se connecte : le telephone se met ainsi a jour tout
+// seul, sans etre touche.
+let layoutRev = 0;
+let layoutWidgets = null;
+
+function sanitizeLayout(input) {
+  if (!Array.isArray(input) || input.length > MAX_LAYOUT_WIDGETS) return null;
+  const out = [];
+  for (const w of input) {
+    if (!w || typeof w !== 'object') return null;
+    const type = typeof w.type === 'string' ? w.type.trim() : '';
+    if (!/^[A-Za-z0-9_]{1,40}$/.test(type)) return null;
+    const rawId = typeof w.id === 'string' ? w.id.trim().slice(0, 60) : '';
+    out.push({ id: rawId || `w${out.length + 1}`, type, wide: !!w.wide });
+  }
+  return out;
+}
+
+function layoutPayload() {
+  return JSON.stringify({ type: 'layout', rev: layoutRev, widgets: layoutWidgets });
+}
+
+function loadLayout() {
+  try {
+    const data = JSON.parse(fs.readFileSync(LAYOUT_FILE, 'utf8'));
+    const widgets = sanitizeLayout(data && data.widgets);
+    if (widgets == null) return;
+    layoutWidgets = widgets;
+    layoutRev = Number.isFinite(data.rev) ? data.rev : 0;
+  } catch {}
+}
+
+function saveLayout() {
+  try {
+    const tmp = `${LAYOUT_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ rev: layoutRev, widgets: layoutWidgets }));
+    fs.renameSync(tmp, LAYOUT_FILE);
+  } catch (e) {
+    console.error('Disposition des widgets non enregistree :', e.message);
+  }
+}
+
+loadLayout();
+
 wss.on('connection', (ws) => {
   // Les valeurs ne sont envoyees qu'une fois la premiere lecture terminee (pas de valeurs vides).
   if (firstCollectDone) ws.send(payload());
+  // Disposition actuelle : le client l'applique, ou envoie la sienne si elle est vide.
+  if (ws.readyState === 1) ws.send(layoutPayload());
+  ws.on('message', (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+    if (!msg || msg.type !== 'layout') return;
+    const widgets = sanitizeLayout(msg.widgets);
+    if (widgets == null) return;
+    layoutWidgets = widgets;
+    layoutRev = Date.now() > layoutRev ? Date.now() : layoutRev + 1;
+    saveLayout();
+    const data = layoutPayload();
+    for (const client of wss.clients) {
+      if (client.readyState === 1) client.send(data);
+    }
+  });
 });
 
 httpServer.listen(PORT, '0.0.0.0', () => {
