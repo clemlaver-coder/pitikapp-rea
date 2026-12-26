@@ -17,6 +17,7 @@ const SERVER_VERSION = pkg.version;
 const PORT = Number(process.env.PORT) || 45800;
 const LAYOUT_FILE = process.env.PITIK_LAYOUT_FILE || path.join(__dirname, 'layout.json');
 const MAX_LAYOUT_WIDGETS = 40;
+const PARENT_PID = Number(process.env.PITIK_PARENT_PID) || 0;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -349,6 +350,18 @@ httpServer.listen(PORT, '0.0.0.0', () => {
   for (const a of addrs) console.log(`Adresse a saisir dans l'appli : ${a}:${PORT}`);
   console.log(`Interface web : http://${addrs[0] || 'localhost'}:${PORT}`);
 });
+
+// Lance par l'icone pres de l'horloge (server/tray.ps1) : si le processus de l'icone disparait,
+// le serveur s'arrete aussi pour ne pas rester orphelin sur le port.
+if (PARENT_PID) {
+  setInterval(() => {
+    try {
+      process.kill(PARENT_PID, 0);
+    } catch (e) {
+      if (e && e.code === 'ESRCH') process.exit(0);
+    }
+  }, 5000);
+}
 
 await collect();
 firstCollectDone = true;

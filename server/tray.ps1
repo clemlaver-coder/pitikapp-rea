@@ -71,7 +71,10 @@ try {
   }
 
   # Serveur Node en arriere-plan : aucune fenetre. La sortie va dans server.log et server-error.log.
+  # PITIK_PARENT_PID : le serveur s'arrete si cette icone est fermee de force (pas de serveur orphelin sur le port).
+  $env:PITIK_PARENT_PID = [string]$PID
   $proc = Start-Process -FilePath $node.Source -ArgumentList 'server/index.js' -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError $errLog -PassThru
+  Remove-Item Env:PITIK_PARENT_PID -ErrorAction SilentlyContinue
 
   $iconPath = Join-Path $here 'pitikapp.ico'
   if (Test-Path $iconPath) { $icon = New-Object System.Drawing.Icon($iconPath) } else { $icon = [System.Drawing.SystemIcons]::Application }

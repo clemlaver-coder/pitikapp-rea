@@ -66,7 +66,7 @@ L'application compare la version de l'interface (`version` dans `package.json`, 
 
 ### Publier une nouvelle version
 
-1. Augmentez `version` dans `package.json` et, dans `android/app/build.gradle`, mettez le même numéro dans `versionName` et ajoutez 1 à `versionCode` (exemple : `1.4.1` → `1.5.0`, `versionCode` 7 → 8). L'APK publié porte ainsi toujours le numéro de la publication.
+1. Augmentez `version` dans `package.json` et, dans `android/app/build.gradle`, mettez le même numéro dans `versionName` et ajoutez 1 à `versionCode` (exemple : `1.5.0` → `1.6.0`, `versionCode` 8 → 9). L'APK publié porte ainsi toujours le numéro de la publication.
 2. Faites un commit, puis poussez une étiquette : `git tag v1.4.0 && git push origin v1.4.0`.
 3. Le workflow GitHub Actions construit l'APK signé et l'archive `Pitikapp-Rea-web.zip`, puis crée la publication GitHub avec les deux fichiers et les notes de version.
 4. Les téléphones configurés installent l'archive web tout seuls à la vérification suivante (dans les 3 heures, ou tout de suite au retour au premier plan).

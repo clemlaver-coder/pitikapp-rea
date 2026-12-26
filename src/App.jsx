@@ -1056,8 +1056,8 @@ export default function App() {
                 {serverOutdated && (
                   <p className="err-text">
                     Le serveur du PC utilise encore la version {serverVersion} : les changements de widgets ne partent pas vers le
-                    téléphone. Sur le PC, cliquez sur l'icône Pitikapp près de l'horloge → Arrêter le serveur, relancez{' '}
-                    <code>server/start-server.bat</code>, puis actualisez cette page.
+                    téléphone. Sur le PC, fermez la fenêtre « Pitikapp Rea - Serveur » (ou icône Pitikapp près de l'horloge →
+                    Arrêter le serveur), relancez <code>server/start-server.bat</code>, puis actualisez cette page.
                   </p>
                 )}
                 {widgets.length > 0 ? (
@@ -1173,8 +1173,9 @@ export default function App() {
                 </div>
                 {serverOutdated && (
                   <p className="err-text">
-                    Serveur du PC en version {serverVersion} : sur le PC, icône Pitikapp près de l'horloge → Arrêter le serveur,
-                    puis relancez <code>server/start-server.bat</code> pour partager les réglages des widgets avec le téléphone.
+                    Serveur du PC en version {serverVersion} : sur le PC, fermez la fenêtre « Pitikapp Rea - Serveur » (ou icône
+                    Pitikapp près de l'horloge → Arrêter le serveur), puis relancez <code>server/start-server.bat</code> pour
+                    partager les réglages des widgets avec le téléphone.
                   </p>
                 )}
               </section>
