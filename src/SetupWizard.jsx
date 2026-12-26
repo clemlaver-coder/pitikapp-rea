@@ -54,7 +54,7 @@ export default function SetupWizard({ initial, theme, setTheme, brightness, setB
   const next = () => {
     setError('');
     if (step === 1 && !demo && !parseAddress(address)) {
-      setError("Entrez l'adresse affichée sur la fenêtre du serveur du PC.");
+      setError("Entrez l'adresse du PC (icône Pitikapp près de l'horloge → Adresse du PC).");
       return;
     }
     if (step === 3 && selected.length === 0) {
@@ -125,13 +125,13 @@ export default function SetupWizard({ initial, theme, setTheme, brightness, setB
         {step === 1 && (
           <>
             <h1>Adresse du PC</h1>
-            <p className="setup-lead">Sur le PC, lancez le serveur et recopiez l'adresse affichée dans sa fenêtre.</p>
+            <p className="setup-lead">Sur le PC, lancez le serveur, puis recopiez l'adresse du PC affichée par son icône près de l'horloge.</p>
             <ol className="setup-steps">
               <li>
                 Sur le PC, lancez <code>server/start-server.bat</code>. Pour voir aussi la température du processeur,
                 lancez plutôt <code>server/start-server-admin.bat</code> (Windows demande l'accord administrateur).
               </li>
-              <li>La fenêtre du serveur affiche une adresse, par exemple <code>192.168.1.20:{DEFAULT_PORT}</code>.</li>
+              <li>Le serveur n'a pas de fenêtre : cliquez sur l'icône Pitikapp près de l'horloge (icônes masquées) → <strong>Adresse du PC</strong>. Exemple : <code>192.168.1.20:{DEFAULT_PORT}</code>.</li>
               <li>Le téléphone et le PC doivent être sur le même Wi-Fi.</li>
             </ol>
             <form

@@ -873,7 +873,7 @@ export default function App() {
   const submitAddress = (e) => {
     e.preventDefault();
     if (!parseAddress(addrInput)) {
-      setAddrError("Entrez l'adresse affichée sur la fenêtre du serveur.");
+      setAddrError("Entrez l'adresse du PC (icône Pitikapp près de l'horloge → Adresse du PC).");
       return;
     }
     setAddrError('');
@@ -1056,8 +1056,8 @@ export default function App() {
                 {serverOutdated && (
                   <p className="err-text">
                     Le serveur du PC utilise encore la version {serverVersion} : les changements de widgets ne partent pas vers le
-                    téléphone. Sur le PC, fermez la fenêtre du serveur, relancez <code>server/start-server.bat</code>, puis
-                    actualisez cette page.
+                    téléphone. Sur le PC, cliquez sur l'icône Pitikapp près de l'horloge → Arrêter le serveur, relancez{' '}
+                    <code>server/start-server.bat</code>, puis actualisez cette page.
                   </p>
                 )}
                 {widgets.length > 0 ? (
@@ -1132,7 +1132,8 @@ export default function App() {
               <section>
                 <h2>Connexion au PC</h2>
                 <p className="hint">
-                  Sur le PC, lancez <code>server/start-server.bat</code>. Il affiche une adresse à recopier ici.
+                  Sur le PC, lancez <code>server/start-server.bat</code>. Pour voir l'adresse du PC : icône Pitikapp près de
+                  l'horloge → Adresse du PC. Recopiez-la ici.
                   Le PC et le téléphone doivent être sur le même Wi-Fi.
                 </p>
                 <form className="connect-form" onSubmit={submitAddress}>
@@ -1172,8 +1173,8 @@ export default function App() {
                 </div>
                 {serverOutdated && (
                   <p className="err-text">
-                    Serveur du PC en version {serverVersion} : relancez <code>server/start-server.bat</code> sur le PC pour que
-                    les réglages des widgets soient partagés avec le téléphone.
+                    Serveur du PC en version {serverVersion} : sur le PC, icône Pitikapp près de l'horloge → Arrêter le serveur,
+                    puis relancez <code>server/start-server.bat</code> pour partager les réglages des widgets avec le téléphone.
                   </p>
                 )}
               </section>

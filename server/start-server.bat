@@ -1,17 +1,12 @@
 @echo off
-title Pitikapp Rea - Serveur
 set "NODE_OPTIONS="
 cd /d "%~dp0.."
 if not exist node_modules (
   echo Installation des dependances...
   call npm install
 )
-echo.
-echo ==============================================
-echo   Pitikapp Rea - Serveur demarre
-echo   Ne fermez pas cette fenetre pendant l'utilisation.
-echo ==============================================
-echo.
-node server\index.js
-echo.
-pause
+rem Le serveur tourne en arriere-plan : aucune fenetre ne reste dans la barre des taches.
+rem Une icone Pitikapp apparait pres de l'horloge (icones masquees).
+rem Clic sur l'icone : Ouvrir le tableau de bord, Adresse du PC, Ouvrir le journal, Arreter le serveur.
+start "" wscript.exe "%~dp0start-hidden.vbs"
+exit /b 0

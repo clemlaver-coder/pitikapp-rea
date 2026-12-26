@@ -13,6 +13,7 @@ Pensé pour un téléphone ou une tablette installé dans le boîtier du PC : on
 - **Tableau de bord clair** : widgets avec jauge, valeur et mini-graphique.
 - **Températures** : température du processeur, température de la carte graphique, ventilateur GPU et carte « Températures » qui regroupe tout.
 - **Onglet Personnaliser** : aperçu en direct du tableau de bord, valeur réelle affichée sur chaque widget, ajout, retrait, taille (petit ou large) et ordre des widgets. Nouveaux widgets : ventilateur GPU et mémoire GPU.
+- **Serveur discret** : le serveur tourne en arrière-plan, sans fenêtre dans la barre des tâches. Une icône Pitikapp apparaît près de l'horloge (dans les icônes masquées, petit chevron à côté de l'heure). Clic sur l'icône : **Ouvrir le tableau de bord**, **Adresse du PC** (l'adresse à saisir dans l'application), **Ouvrir le journal**, **Arrêter le serveur**. Un double-clic sur l'icône ouvre le tableau de bord. Les journaux sont dans `server/server.log` et `server/server-error.log`.
 - **Réglages partagés depuis le PC** : chaque changement de widgets (ordre, taille, ajout, retrait) fait sur un appareil est envoyé au serveur du PC et appliqué tout de suite aux autres appareils connectés. Le téléphone dans le boîtier se met à jour sans être touché. La disposition est enregistrée dans `server/layout.json` et renvoyée au téléphone à chaque connexion (mise à jour, redémarrage du PC ou du serveur). L'assistant de premier lancement d'un navigateur sur le PC n'écrase pas une disposition déjà enregistrée ; seul **Refaire la configuration** la remplace.
 - **Mode boîtier (écran fixe)** : pour un téléphone ou une tablette installé dans le boîtier du PC et qu'on ne touche plus. Les barres du haut et du bas (onglets et réglages) et les barres Android sont masquées : seul le tableau de bord s'affiche, en plein écran. Touchez une fois l'écran pour faire apparaître les barres du haut et du bas ; sur le tableau de bord, elles se cachent toutes seules après quelques secondes. Si le téléphone redémarre (coupure de courant), rouvrez l'application une fois : Android ne relance pas les applications tout seul.
 - **Écran toujours allumé** : l'application empêche le téléphone de passer en veille. L'écran reste allumé en permanence, sans réglage à faire dans Android.
@@ -24,21 +25,21 @@ Pensé pour un téléphone ou une tablette installé dans le boîtier du PC : on
 
 ## Installation
 
-1. Sur le PC : lancez `server/start-server.bat`. Pour voir aussi la température du processeur, lancez plutôt `server/start-server-admin.bat` (Windows demande l'accord administrateur). La fenêtre affiche une adresse, par exemple `192.168.1.20:45800`.
+1. Sur le PC : lancez `server/start-server.bat`. Pour voir aussi la température du processeur, lancez plutôt `server/start-server-admin.bat` (Windows demande l'accord administrateur). Le serveur tourne en arrière-plan, sans fenêtre dans la barre des tâches : une icône Pitikapp apparaît près de l'horloge (dans les icônes masquées). Cliquez sur l'icône → **Adresse du PC** : elle s'affiche, par exemple `192.168.1.20:45800`.
 2. Sur le téléphone : installez `Pitikapp-Rea.apk` (Android 8 ou plus récent).
 3. Ouvrez l'application. Au premier lancement, l'assistant pose toutes les questions : adresse du PC (affichée sur le PC), thème, luminosité, widgets à afficher et mises à jour automatiques. À la fin, le tableau de bord s'affiche en plein écran, sans barres.
    Le PC et le téléphone doivent être sur le même Wi-Fi.
 4. Plus tard, pour changer un réglage : touchez une fois l'écran, les barres du haut et du bas apparaissent (Tableau de bord, Personnaliser, Réglages). Sur le tableau de bord, elles se cachent seules après quelques secondes. Pour tout reconfigurer : **Réglages → Refaire la configuration**.
-5. Pour changer l'ordre ou la taille des widgets sans toucher le téléphone : sur le PC, ouvrez `http://adresse-du-PC:45800` dans le navigateur (l'adresse est affichée dans la fenêtre du serveur), onglet **Personnaliser**. Le téléphone suit tout de suite.
+5. Pour changer l'ordre ou la taille des widgets sans toucher le téléphone : sur le PC, ouvrez `http://adresse-du-PC:45800` dans le navigateur (l'adresse s'affiche via l'icône Pitikapp près de l'horloge → **Adresse du PC**), onglet **Personnaliser**. Le téléphone suit tout de suite.
 
-> Après une mise à jour du projet sur le PC, fermez la fenêtre du serveur et relancez `server/start-server.bat` : le serveur PC ne se met pas à jour tout seul. Si le serveur est plus ancien que l'interface, l'onglet « Personnaliser » et **Réglages → Connexion au PC** affichent un message pour le relancer.
+> Après une mise à jour du projet sur le PC, arrêtez le serveur (icône Pitikapp près de l'horloge → **Arrêter le serveur**) et relancez `server/start-server.bat` : le serveur PC ne se met pas à jour tout seul. Si le serveur est plus ancien que l'interface, l'onglet « Personnaliser » et **Réglages → Connexion au PC** affichent un message pour le relancer.
 
 > L'APK signé et l'archive web sont joints aux [publications GitHub](https://github.com/clemlaver-coder/pitikapp-rea/releases/latest). Le fichier local `Pitikapp-Rea.apk` est ignoré par Git ; le dépôt contient tout le code pour le reconstruire.
 
 ## Températures : ce qu'il faut savoir
 
 - La température, l'utilisation, la mémoire et le ventilateur de la carte graphique sont lus automatiquement (pilote NVIDIA via `nvidia-smi`, ou via `systeminformation`).
-- La température du processeur est lue par Windows (zone thermique ACPI). Windows exige les droits administrateur : lancez `server/start-server-admin.bat` (une demande d'accord Windows s'affiche).
+- La température du processeur est lue par Windows (zone thermique ACPI). Windows exige les droits administrateur : lancez `server/start-server-admin.bat` (une demande d'accord Windows s'affiche). Le serveur démarre ensuite en arrière-plan, avec son icône près de l'horloge.
   - Avec `server/start-server.bat` sans droits administrateur, les autres valeurs restent disponibles et la température du processeur affiche `--`.
   - Pour une lecture plus fine (cœurs, pic), installez et lancez **LibreHardwareMonitor** sur le PC : le serveur lit aussi ses capteurs.
 - Si une température n'est pas disponible, le widget affiche `--`.
@@ -65,7 +66,7 @@ L'application compare la version de l'interface (`version` dans `package.json`, 
 
 ### Publier une nouvelle version
 
-1. Augmentez `version` dans `package.json` et, dans `android/app/build.gradle`, mettez le même numéro dans `versionName` et ajoutez 1 à `versionCode` (exemple : `1.3.1` → `1.4.0`, `versionCode` 5 → 6). L'APK publié porte ainsi toujours le numéro de la publication.
+1. Augmentez `version` dans `package.json` et, dans `android/app/build.gradle`, mettez le même numéro dans `versionName` et ajoutez 1 à `versionCode` (exemple : `1.4.1` → `1.5.0`, `versionCode` 7 → 8). L'APK publié porte ainsi toujours le numéro de la publication.
 2. Faites un commit, puis poussez une étiquette : `git tag v1.4.0 && git push origin v1.4.0`.
 3. Le workflow GitHub Actions construit l'APK signé et l'archive `Pitikapp-Rea-web.zip`, puis crée la publication GitHub avec les deux fichiers et les notes de version.
 4. Les téléphones configurés installent l'archive web tout seuls à la vérification suivante (dans les 3 heures, ou tout de suite au retour au premier plan).
@@ -102,7 +103,7 @@ Les versions publiées sont sur la page [Releases](https://github.com/clemlaver-
 
 ```bash
 npm install
-npm run server        # serveur PC (port 45800, sert aussi l'interface web)
+npm run server        # serveur PC en console (développement) ; start-server.bat = icône près de l'horloge
 npm run dev           # interface en mode développement (http://127.0.0.1:5173)
 npm run build         # construit l'interface dans dist/
 npx cap sync android  # copie l'interface dans le projet Android
@@ -115,6 +116,7 @@ Pour installer une version sur un téléphone qui a déjà l'ancien APK de test 
 ## Technique
 
 - Interface : React 19 + Vite.
+- Serveur discret : `server/start-server.bat` lance `server/start-hidden.vbs` (sans fenêtre), qui démarre `server/tray.ps1` (icône de la zone de notification). Ce script lance le serveur Node sans fenêtre et propose : ouvrir le tableau de bord, voir l'adresse du PC, ouvrir le journal, arrêter le serveur.
 - Serveur : Node.js, `systeminformation`, `ws` (WebSocket sur le port 45800).
 - Mobile : Capacitor 9. Le pont natif `PitikNav` (Java) gère le plein écran permanent, la luminosité, l'ouverture des liens et la mise à jour automatique de l'interface (`PitikNav.installWebUpdate`).
 - Mises à jour : API GitHub `releases/latest` (aucune clé nécessaire). L'archive web est téléchargée par le code Java, vérifiée (taille, chemins, `index.html`) puis servie par Capacitor depuis le dossier privé de l'application.
