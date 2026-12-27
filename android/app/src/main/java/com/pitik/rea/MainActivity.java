@@ -1,10 +1,17 @@
 package com.pitik.rea;
 
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
@@ -19,24 +26,39 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.MessageDigest;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
 
-    private static final String PREFS_UPDATER = "pitik_updater";
+    static final String PREFS_UPDATER = "pitik_updater";
+    static final String KEY_APK_RELAUNCH = "apk_relaunch";
     private static final String KEY_WEB_VERSION = "web_version";
     private static final long MAX_ZIP_BYTES = 40L * 1024 * 1024;
+    private static final long MAX_APK_BYTES = 160L * 1024 * 1024;
     private static final int MAX_ZIP_ENTRIES = 500;
 
+    /** Activite en cours : utilisee par ApkInstallReceiver pour informer l'interface. */
+    static volatile MainActivity current;
+
     private volatile boolean updating = false;
+    private volatile boolean apkUpdating = false;
+    // Vrai quand les reglages « Affichage par-dessus les autres applications » ont deja ete proposes.
+    private boolean overlayPrompted = false;
+    // Mise a jour APK en attente d'une autorisation Android (reprise au retour des reglages).
+    private volatile String pendingApkUrl = null;
+    private volatile String pendingApkVersion = null;
+    private volatile String pendingApkFrom = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        current = this;
         // Le telephone reste fixe dans le boitier du PC : l'ecran ne doit jamais s'eteindre.
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         EdgeToEdge.enable(this);
@@ -45,6 +67,24 @@ public class MainActivity extends BridgeActivity {
             getBridge().getWebView().addJavascriptInterface(new NativeBridge(), "PitikNav");
         }
         applySavedWebUpdate();
+    }
+
+    @Override
+    public void onDestroy() {
+        if (current == this) current = null;
+        super.onDestroy();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        // Retour des reglages Android (autorisations) : la mise a jour continue toute seule.
+        if (apkUpdating) return;
+        final String url = pendingApkUrl;
+        final String version = pendingApkVersion;
+        final String from = pendingApkFrom;
+        if (url == null || version == null || from == null) return;
+        startApkFlow(url, version, from);
     }
 
     @Override
@@ -167,6 +207,17 @@ public class MainActivity extends BridgeActivity {
         }
 
         /**
+         * Met a jour l'application Android elle-meme : telecharge l'APK de la nouvelle version,
+         * verifie sa signature puis ouvre l'installation Android (silencieuse sur Android 12+
+         * quand le systeme l'autorise, sinon fenetre « Mettre a jour »).
+         */
+        @JavascriptInterface
+        public void installApkUpdate(final String url, final String version) {
+            if (apkUpdating) return;
+            startApkFlow(url, version, "");
+        }
+
+        /**
          * Telecharge l'archive web d'une nouvelle version, la verifie, la remplace puis
          * recharge l'application : aucune confirmation sur le telephone.
          */
@@ -229,6 +280,300 @@ public class MainActivity extends BridgeActivity {
                 }
             }, "pitik-updater").start();
         }
+    }
+
+    // ---------- Mise a jour de l'application Android (APK) ----------
+
+    /**
+     * Prepare la mise a jour de l'APK : autorisations Android une seule fois (affichage
+     * par-dessus pour le redemarrage automatique, puis installation d'applications inconnues),
+     * ensuite telechargement et installation. from = autorisation attendue au retour des reglages.
+     */
+    private void startApkFlow(final String url, final String version, final String from) {
+        final boolean returning = "overlay".equals(from) || "permission".equals(from);
+        if (!returning && !Settings.canDrawOverlays(MainActivity.this) && !overlayPrompted) {
+            // Redemarrage automatique apres l'installation : Android l'autorise si l'application
+            // peut afficher par-dessus les autres (propose une seule fois, facultatif).
+            overlayPrompted = true;
+            setPendingApk(url, version, "overlay");
+            openAppSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
+            sendApkStatus("overlay", -1, "");
+            return;
+        }
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            if (!"permission".equals(from)) {
+                setPendingApk(url, version, "permission");
+                openAppSettings(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
+                sendApkStatus("permission", -1, "");
+                return;
+            }
+            // Retour des reglages sans avoir autorise : on attend que l'utilisateur autorise.
+            setPendingApk(url, version, "permission");
+            sendApkStatus("permission", -1,
+                "Autorisez « Installer des applications inconnues » pour Pitikapp, puis revenez ou touchez « R\u00e9essayer ».");
+            return;
+        }
+        clearPendingApk();
+        apkUpdating = true;
+        sendApkStatus("downloading", -1, "");
+        new Thread(() -> {
+            File dir = new File(getCacheDir(), "apkupdate");
+            File apk = new File(dir, "update.apk");
+            try {
+                if (url == null || version == null || version.trim().isEmpty()
+                    || !isAllowedApkUrl(Uri.parse(url), true)) {
+                    throw new IOException("Adresse de mise a jour refusee");
+                }
+                if (!dir.exists() && !dir.mkdirs()) throw new IOException("Stockage indisponible");
+                apk.delete();
+                downloadApk(url, apk);
+                checkApk(apk);
+                installApkSession(apk);
+            } catch (Exception e) {
+                apkUpdating = false;
+                apk.delete();
+                clearRelaunchFlag();
+                final String msg = e.getMessage() == null ? "Mise a jour impossible" : e.getMessage();
+                sendApkStatus("error", -1, msg);
+            }
+        }, "pitik-apk-updater").start();
+    }
+
+    private void setPendingApk(String url, String version, String from) {
+        pendingApkUrl = url;
+        pendingApkVersion = version;
+        pendingApkFrom = from;
+    }
+
+    private void clearPendingApk() {
+        pendingApkUrl = null;
+        pendingApkVersion = null;
+        pendingApkFrom = null;
+    }
+
+    /** Ouvre un ecran de reglages Android pour Pitikapp (autorisation d'installation). */
+    private void openAppSettings(final String action) {
+        runOnUiThread(() -> {
+            try {
+                Intent i = new Intent(action, Uri.parse("package:" + getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    /** Adresse GitHub d'un APK (ou d'une redirection GitHub), toujours en HTTPS. */
+    private static boolean isAllowedApkUrl(Uri u, boolean requireApkExt) {
+        if (u == null) return false;
+        if (!"https".equalsIgnoreCase(u.getScheme())) return false;
+        String host = u.getHost();
+        String path = u.getPath();
+        if (host == null || path == null) return false;
+        String h = host.toLowerCase();
+        if (!(h.equals("github.com") || h.endsWith(".github.com") || h.endsWith(".githubusercontent.com"))) {
+            return false;
+        }
+        return !requireApkExt || path.toLowerCase().endsWith(".apk");
+    }
+
+    /** Envoie un etat de la mise a jour APK a l'interface (thread quelconque). */
+    private void sendApkStatus(final String state, final int progress, final String message) {
+        runOnUiThread(() -> pushApkStatus(state, progress, message));
+    }
+
+    private void pushApkStatus(String state, int progress, String message) {
+        WebView wv = getBridge() != null ? getBridge().getWebView() : null;
+        if (wv == null) return;
+        try {
+            JSONObject o = new JSONObject();
+            o.put("state", state);
+            o.put("progress", progress);
+            o.put("message", message == null ? "" : message);
+            wv.evaluateJavascript(
+                "window.__pitikApkStatus && window.__pitikApkStatus(" + JSONObject.quote(o.toString()) + ")",
+                null);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Appele par ApkInstallReceiver avec le resultat de l'installation Android. */
+    static void onApkInstallStatus(final String state, final int progress, final String message) {
+        final MainActivity activity = current;
+        if (activity == null) return;
+        if ("success".equals(state) || "cancelled".equals(state) || "error".equals(state)) {
+            activity.apkUpdating = false;
+        }
+        if ("cancelled".equals(state) || "error".equals(state)) {
+            activity.clearRelaunchFlag();
+        }
+        if (!"confirm".equals(state)) activity.clearPendingApk();
+        activity.sendApkStatus(state, progress, message);
+    }
+
+    private void clearRelaunchFlag() {
+        try {
+            getSharedPreferences(PREFS_UPDATER, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_APK_RELAUNCH, false).commit();
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Telecharge l'APK avec la progression envoyee a l'interface. */
+    private void downloadApk(String urlStr, File dest) throws IOException {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(urlStr);
+            boolean first = true;
+            for (int i = 0; i < 8; i++) {
+                if (!isAllowedApkUrl(Uri.parse(url.toString()), first)) {
+                    throw new IOException("Adresse de mise a jour refusee");
+                }
+                first = false;
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(120000);
+                conn.setRequestProperty("User-Agent", "PitikappRea");
+                int code = conn.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String loc = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    if (loc == null) throw new IOException("Redirection invalide");
+                    url = new URL(url, loc);
+                    continue;
+                }
+                if (code != 200) throw new IOException("Telechargement impossible (" + code + ")");
+                long total = conn.getContentLengthLong();
+                long done = 0;
+                long lastSent = 0;
+                int lastPercent = -2;
+                try (InputStream in = conn.getInputStream(); FileOutputStream out = new FileOutputStream(dest)) {
+                    byte[] buf = new byte[32768];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        done += n;
+                        if (done > MAX_APK_BYTES) throw new IOException("APK trop gros");
+                        out.write(buf, 0, n);
+                        long now = System.currentTimeMillis();
+                        if (now - lastSent > 150) {
+                            lastSent = now;
+                            int pct = total > 0 ? (int) Math.min(99, (done * 100) / total) : -1;
+                            if (pct != lastPercent) {
+                                lastPercent = pct;
+                                sendApkStatus("downloading", pct, "");
+                            }
+                        }
+                    }
+                }
+                if (done < 1024) throw new IOException("APK vide");
+                return;
+            }
+            throw new IOException("Trop de redirections");
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /** Verifie que l'APK telecharge est bien Pitikapp, plus recent et signe avec la meme cle. */
+    private void checkApk(File apk) throws IOException {
+        PackageManager pm = getPackageManager();
+        PackageInfo archive = apkPackageInfo(apk, pm);
+        if (archive == null) throw new IOException("APK illisible");
+        if (!getPackageName().equals(archive.packageName)) throw new IOException("Cet APK n'est pas Pitikapp");
+        long newCode = Build.VERSION.SDK_INT >= 28 ? archive.getLongVersionCode() : archive.versionCode;
+        PackageInfo installed;
+        try {
+            installed = Build.VERSION.SDK_INT >= 28
+                ? pm.getPackageInfo(getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES)
+                : pm.getPackageInfo(getPackageName(), PackageManager.GET_SIGNATURES);
+        } catch (Exception e) {
+            throw new IOException("Application installee introuvable");
+        }
+        long curCode = Build.VERSION.SDK_INT >= 28 ? installed.getLongVersionCode() : installed.versionCode;
+        if (newCode <= curCode) throw new IOException("Cette version n'est pas plus recente");
+        String curSign = signerDigest(installed);
+        String newSign = signerDigest(archive);
+        if (curSign.isEmpty() || newSign.isEmpty() || !curSign.equals(newSign)) {
+            throw new IOException("APK signe avec une autre cle : installation refusee");
+        }
+    }
+
+    private static PackageInfo apkPackageInfo(File apk, PackageManager pm) {
+        try {
+            return Build.VERSION.SDK_INT >= 28
+                ? pm.getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES)
+                : pm.getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNATURES);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Empreinte SHA-256 du certificat de signature (meme cle avant et apres mise a jour). */
+    private static String signerDigest(PackageInfo info) {
+        try {
+            Signature[] sigs = null;
+            if (Build.VERSION.SDK_INT >= 28) {
+                if (info.signingInfo != null) sigs = info.signingInfo.getApkContentsSigners();
+            } else {
+                sigs = info.signatures;
+            }
+            if (sigs == null || sigs.length == 0) return "";
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] d = md.digest(sigs[0].toByteArray());
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Confie l'APK au systeme Android (PackageInstaller) et lance l'installation. */
+    private void installApkSession(File apk) throws IOException {
+        PackageInstaller installer = getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+            PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        params.setAppPackageName(getPackageName());
+        params.setSize(apk.length());
+        params.setInstallReason(PackageManager.INSTALL_REASON_USER);
+        if (Build.VERSION.SDK_INT >= 31) {
+            // Android 12 et plus : mise a jour silencieuse d'une application par elle-meme,
+            // quand le systeme l'autorise (sinon il demande la confirmation « Mettre a jour »).
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+        }
+        int sessionId;
+        try {
+            sessionId = installer.createSession(params);
+        } catch (Exception e) {
+            throw new IOException("Installation refusee par Android");
+        }
+        try (PackageInstaller.Session session = installer.openSession(sessionId)) {
+            try (InputStream in = new FileInputStream(apk);
+                 OutputStream out = session.openWrite("base.apk", 0, apk.length())) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                session.fsync(out);
+            }
+            Intent status = new Intent(this, ApkInstallReceiver.class);
+            status.setAction(ApkInstallReceiver.ACTION_STATUS);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
+            PendingIntent pending = PendingIntent.getBroadcast(this, sessionId, status, flags);
+            // Android rouvrira Pitikapp tout seul apres l'installation.
+            getSharedPreferences(PREFS_UPDATER, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_APK_RELAUNCH, true).commit();
+            session.commit(pending.getIntentSender());
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            clearRelaunchFlag();
+            throw new IOException("Installation impossible");
+        }
+        // L'APK est copie dans la session Android : le fichier telecharge peut etre supprime.
+        apk.delete();
+        sendApkStatus("installing", 100, "");
     }
 
     private void download(String urlStr, File dest) throws IOException {

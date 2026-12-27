@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Icon,
   WIDGET_CATALOG,
@@ -8,6 +8,7 @@ import {
   tempColor,
 } from './widgets.jsx';
 import { APP_VERSION, DEFAULT_UPDATE_REPO } from './config.js';
+import { computeFit } from './fit.js';
 import { checkForUpdate, cleanRepo, compareVersions, isValidRepo } from './updater.js';
 import SetupWizard from './SetupWizard.jsx';
 
@@ -182,7 +183,7 @@ function TempCard({ stats, widget }) {
   }
   const none = stats.cpu.temp == null && stats.gpu.temp == null;
   return (
-    <article className={`card${widget.wide ? ' wide' : ''}`}>
+    <article className={`card${widget.wide ? ' wide' : ''} temp-card`}>
       <header className="card-head">
         <span className="card-icon" style={{ color: '#ff9f43', background: '#ff9f431f' }}>
           <Icon name="temp" size={16} />
@@ -315,6 +316,25 @@ export default function App() {
   const native = typeof window !== 'undefined' && window.PitikNav ? window.PitikNav : null;
   const hasNative = !!native && !!(native.setFullscreen || native.setBrightness);
   const nativeUpdater = !!native && typeof native.installWebUpdate === 'function';
+  // Mise a jour de l'APK depuis l'application elle-meme (bouton « Faire la mise a jour »).
+  const nativeApkUpdater = !!native && typeof native.installApkUpdate === 'function';
+  const [apkUpdate, setApkUpdate] = useState({ state: 'idle', progress: -1, message: '' });
+  const apkUpdateRef = useRef(apkUpdate);
+  apkUpdateRef.current = apkUpdate;
+  // Telephone (application Android ou ecran tactile etroit) : le tableau de bord s'adapte a l'ecran.
+  const [phoneUi, setPhoneUi] = useState(() => {
+    try {
+      if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true;
+      return typeof window !== 'undefined' && window.innerWidth < 760;
+    } catch {
+      return false;
+    }
+  });
+  const fitPhone = hasNative || phoneUi;
+  const dashWrapRef = useRef(null);
+  const footnoteRef = useRef(null);
+  const [fitBox, setFitBox] = useState({ w: 0, top: 0, vh: 0, reserve: 48 });
+  const [, setResizeTick] = useState(0);
   // Version de l'interface installee automatiquement (plus recente que celle de l'APK).
   const [webVersion] = useState(() => {
     try {
@@ -772,6 +792,9 @@ export default function App() {
     if (!nativeUpdater) return undefined;
     const tick = () => {
       if (document.visibilityState !== 'visible' || installingRef.current) return;
+      // Pas de rechargement de l'interface pendant une installation de l'APK.
+      const apkState = apkUpdateRef.current.state;
+      if (apkState === 'downloading' || apkState === 'installing' || apkState === 'confirm') return;
       if (load(LS.autoUpdate, true) === false) return;
       const repo = cleanRepo(load(LS.repo, DEFAULT_UPDATE_REPO));
       if (!isValidRepo(repo)) return;
@@ -807,6 +830,199 @@ export default function App() {
     setAutoUpdate(value);
     save(LS.autoUpdate, value);
     if (value) runUpdateCheck(repoInput, { auto: true });
+  };
+
+  // ---------- Mise a jour de l'application Android (APK) ----------
+  // L'application telecharge l'APK et Android l'installe (silencieusement sur Android 12+
+  // quand le systeme l'autorise, sinon fenetre « Mettre a jour »), sans navigateur.
+  const startApkUpdate = useCallback((url, version) => {
+    if (!nativeApkUpdater || !url) return;
+    setApkUpdate((u) => {
+      if (u.state === 'downloading' || u.state === 'installing' || u.state === 'confirm') return u;
+      return { state: 'downloading', progress: -1, message: '' };
+    });
+    try {
+      native.installApkUpdate(url, version);
+    } catch {
+      setApkUpdate({ state: 'error', progress: -1, message: 'Mise à jour impossible.' });
+    }
+  }, [nativeApkUpdater]);
+
+  useEffect(() => {
+    window.__pitikApkStatus = (raw) => {
+      let o = null;
+      try {
+        o = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      } catch {}
+      if (!o || !o.state) return;
+      const progress = typeof o.progress === 'number' && Number.isFinite(o.progress) ? o.progress : -1;
+      setApkUpdate({ state: String(o.state), progress, message: o.message ? String(o.message) : '' });
+    };
+    return () => {
+      try {
+        delete window.__pitikApkStatus;
+      } catch {}
+    };
+  }, []);
+
+  // ---------- Tableau de bord adapte a l'ecran du telephone ----------
+  // Mesure la place disponible pour la grille (sous les bandeaux, au-dessus du pied de page).
+  useLayoutEffect(() => {
+    const el = dashWrapRef.current;
+    if (!fitPhone || tab !== 'dashboard' || !el) return;
+    if (window.scrollY) window.scrollTo(0, 0);
+    const r = el.getBoundingClientRect();
+    const w = Math.round(r.width);
+    const top = Math.round(r.top);
+    const vh = window.innerHeight;
+    // Place reservee sous la grille : marge + texte du pied de page + marge du bas.
+    const foot = footnoteRef.current;
+    const footH = foot ? foot.getBoundingClientRect().height : 18;
+    const reserve = Math.round(30 + footH);
+    if (w > 0 && vh > 0) {
+      setFitBox((prev) =>
+        prev.w === w && prev.top === top && prev.vh === vh && prev.reserve === reserve
+          ? prev
+          : { w, top, vh, reserve },
+      );
+    }
+  });
+
+  useEffect(() => {
+    const onResize = () => {
+      try {
+        setPhoneUi(window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760);
+      } catch {}
+      setResizeTick((t) => t + 1);
+    };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
+  }, []);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [tab]);
+
+  // La publication indique si la partie Android a change (« Partie Android modifiée : oui/non »).
+  // Sans indication (ancienne publication), on se fie au numero de version de l'APK.
+  const apkAvailable =
+    !!updates.apkUrl &&
+    !!updates.version &&
+    (updates.state === 'available' || updates.state === 'uptodate') &&
+    updates.androidChanged !== false &&
+    compareVersions(updates.version, apkVersion) > 0;
+  const apkCanStart =
+    apkUpdate.state === 'idle' ||
+    apkUpdate.state === 'error' ||
+    apkUpdate.state === 'cancelled' ||
+    apkUpdate.state === 'success';
+  const apkBusy =
+    apkUpdate.state === 'downloading' || apkUpdate.state === 'installing' || apkUpdate.state === 'confirm';
+
+  const apkStatusText = (version) => {
+    const st = apkUpdate.state;
+    if (st === 'downloading') {
+      return apkUpdate.progress >= 0
+        ? `Téléchargement de la mise à jour ${version}… ${apkUpdate.progress} %`
+        : `Téléchargement de la mise à jour ${version}…`;
+    }
+    if (st === 'confirm' || st === 'installing') {
+      return `Installation de la version ${version}… Touchez « Mettre à jour » dans la fenêtre Android si elle s'affiche.`;
+    }
+    if (st === 'overlay') {
+      return "Autorisez « Affichage par-dessus les autres applications » (facultatif, pour que Pitikapp se rouvre toute seule après la mise à jour), puis revenez : l'installation continue.";
+    }
+    if (st === 'permission') {
+      return (
+        apkUpdate.message ||
+        "Autorisez « Installer des applications inconnues » pour Pitikapp dans les réglages Android, puis revenez : la mise à jour continue toute seule."
+      );
+    }
+    if (st === 'error') return apkUpdate.message || 'La mise à jour a échoué.';
+    if (st === 'cancelled') return 'Installation annulée.';
+    if (st === 'success') return 'Mise à jour installée. L’application redémarre…';
+    return `L'application télécharge la version ${version} et l'installe toute seule. Sur Android 8 à 11, Android demande de toucher « Mettre à jour ».`;
+  };
+
+  const renderApkBox = () => {
+    if (!apkAvailable) return null;
+    const version = updates.version;
+    return (
+      <div className="apk-box">
+        <div className="update-title">
+          <Icon name="download" size={16} /> Application Android : version {version}
+        </div>
+        {!native ? (
+          <>
+            <p className="hint">
+              Téléchargez l'APK, puis installez-le sur le téléphone. Sur le téléphone, le bouton « Faire la mise à jour »
+              installe ensuite les versions suivantes tout seul.
+            </p>
+            <div className="update-actions">
+              <button className="btn primary" onClick={() => openExternal(updates.apkUrl || updates.pageUrl)}>
+                <Icon name="download" size={16} /> Télécharger l'APK
+              </button>
+              <button className="btn" onClick={() => openExternal(updates.pageUrl)}>Détails</button>
+            </div>
+          </>
+        ) : !nativeApkUpdater ? (
+          <>
+            <p className="hint">
+              L'application installée ({apkVersion}) ne sait pas encore s'installer seule : installez cet APK une dernière
+              fois à la main. Ensuite, le bouton « Faire la mise à jour » télécharge et installe les versions suivantes
+              tout seul, sans navigateur.
+            </p>
+            <div className="update-actions">
+              <button className="btn primary" onClick={() => openExternal(updates.apkUrl || updates.pageUrl)}>
+                <Icon name="download" size={16} /> Télécharger l'APK
+              </button>
+              <button className="btn" onClick={() => openExternal(updates.pageUrl)}>Détails</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className={apkUpdate.state === 'error' ? 'err-text' : 'hint'}>{apkStatusText(version)}</p>
+            {apkUpdate.state === 'downloading' && (
+              <div
+                className="progress"
+                role="progressbar"
+                aria-label="Téléchargement de la mise à jour"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow={apkUpdate.progress >= 0 ? apkUpdate.progress : undefined}
+              >
+                <span
+                  className={apkUpdate.progress < 0 ? 'indet' : ''}
+                  style={apkUpdate.progress >= 0 ? { width: `${Math.max(4, Math.min(100, apkUpdate.progress))}%` } : undefined}
+                />
+              </div>
+            )}
+            <div className="update-actions">
+              {apkCanStart && (
+                <button className="btn primary" onClick={() => startApkUpdate(updates.apkUrl, version)}>
+                  <Icon name="download" size={16} />{' '}
+                  {apkUpdate.state === 'error' || apkUpdate.state === 'cancelled' ? 'Réessayer' : 'Faire la mise à jour'}
+                </button>
+              )}
+              {(apkUpdate.state === 'overlay' || apkUpdate.state === 'permission') && (
+                <button className="btn" onClick={() => startApkUpdate(updates.apkUrl, version)}>
+                  Réessayer
+                </button>
+              )}
+              {!apkBusy && (
+                <button className="btn" onClick={() => openExternal(updates.pageUrl)}>
+                  Détails
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    );
   };
 
   // ---------- Veille du PC : écran noir ----------
@@ -894,6 +1110,14 @@ export default function App() {
         : conn === 'connecting'
           ? 'Connexion au PC… Les valeurs réelles arrivent ensuite.'
           : 'Aperçu. Les valeurs réelles arrivent quand le PC est connecté.';
+
+  // Tableau de bord adapte au telephone : la grille occupe toute la place disponible.
+  const fitActive = fitPhone && tab === 'dashboard' && widgets.length > 0;
+  const fitAvail = fitBox.vh - fitBox.top - fitBox.reserve - (barsVisible ? 92 : 0);
+  const fit = useMemo(
+    () => (fitActive && fitBox.w > 0 && fitAvail > 0 ? computeFit(widgets, fitBox.w, fitAvail) : null),
+    [fitActive, fitBox.w, fitAvail, widgets],
+  );
 
   // ---------- Assistant de configuration (premier lancement) ----------
   if (showWizard || conn === 'setup') {
@@ -1013,18 +1237,58 @@ export default function App() {
                   <span>Mise à jour {updates.version} en cours d'installation… L'application redémarre toute seule.</span>
                 </div>
               )}
-              {updates.state === 'available' && (
+              {updates.state === 'available' && !apkAvailable && (
                 <div className="banner update">
                   <Icon name="download" size={16} />
                   <span>Mise à jour {updates.version} disponible.</span>
                   <button className="btn small" onClick={() => { revealBars(); setTab('settings'); }}>Voir</button>
                 </div>
               )}
-              <div className="grid">
-                {widgets.map((w) => (
-                  <WidgetCard key={w.id} widget={w} stats={stats} history={history} />
-                ))}
-              </div>
+              {apkAvailable && (
+                <div className="banner update">
+                  <Icon name="download" size={16} />
+                  {nativeApkUpdater ? (
+                    <>
+                      <span>{apkStatusText(updates.version)}</span>
+                      {apkCanStart && (
+                        <button className="btn small primary" onClick={() => startApkUpdate(updates.apkUrl, updates.version)}>
+                          {apkUpdate.state === 'error' || apkUpdate.state === 'cancelled' ? 'Réessayer' : 'Faire la mise à jour'}
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <span>Mise à jour {updates.version} disponible.</span>
+                      <button className="btn small" onClick={() => { revealBars(); setTab('settings'); }}>Voir</button>
+                    </>
+                  )}
+                </div>
+              )}
+              {widgets.length > 0 && (
+                <div
+                  className={`dash-fit${fit ? ' on' : ''}`}
+                  ref={dashWrapRef}
+                  style={fit ? { height: fit.boxH } : undefined}
+                >
+                  <div
+                    className={`grid${fit && fit.scale < 1 ? ' scaled' : ''}`}
+                    style={
+                      fit
+                        ? {
+                            gridTemplateColumns: `repeat(${fit.cols}, minmax(0, 1fr))`,
+                            height: fit.gridH,
+                            width: fit.naturalW || undefined,
+                            ...(fit.scale < 1 ? { transform: `scale(${fit.scale})` } : null),
+                          }
+                        : undefined
+                    }
+                  >
+                    {widgets.map((w) => (
+                      <WidgetCard key={w.id} widget={w} stats={stats} history={history} />
+                    ))}
+                  </div>
+                </div>
+              )}
               {widgets.length === 0 && (
                 <div className="empty">
                   <p>Aucun widget affiché.</p>
@@ -1032,7 +1296,7 @@ export default function App() {
                 </div>
               )}
               {widgets.length > 0 && (
-                <p className="footnote">
+                <p className="footnote" ref={footnoteRef}>
                   {live && !stale
                     ? `${stats.hostname || 'PC'} · ${stats.platform || ''}`
                     : conn === 'demo'
@@ -1205,9 +1469,10 @@ export default function App() {
               <section>
                 <h2>Mises à jour</h2>
                 <p className="hint">
-                  L'application vérifie GitHub et installe toute seule les nouvelles versions de l'interface,
-                  sans confirmation sur le téléphone. Interface : <strong>{effectiveVersion}</strong> · APK :{' '}
-                  <strong>{apkVersion}</strong>.
+                  L'application vérifie GitHub et installe toute seule les nouvelles versions de l'interface, sans
+                  confirmation sur le téléphone. Quand une version modifie l'application Android, touchez « Faire la mise
+                  à jour » : elle se télécharge et s'installe toute seule, sans passer par le navigateur. Interface :{' '}
+                  <strong>{effectiveVersion}</strong> · APK : <strong>{apkVersion}</strong>.
                 </p>
                 <div className="setting-row">
                   <span className="row-label">Mises à jour automatiques</span>
@@ -1238,7 +1503,11 @@ export default function App() {
                     spellCheck="false"
                     aria-label="Dépôt GitHub"
                   />
-                  <button className="btn primary" type="submit" disabled={updates.state === 'checking' || updates.state === 'installing'}>
+                  <button
+                    className="btn primary"
+                    type="submit"
+                    disabled={updates.state === 'checking' || updates.state === 'installing' || apkBusy}
+                  >
                     <Icon name="refresh" size={16} />
                     {updates.state === 'checking' ? 'Vérification…' : 'Vérifier'}
                   </button>
@@ -1254,34 +1523,49 @@ export default function App() {
                       <Icon name="download" size={16} /> Version {updates.version} disponible
                     </div>
                     {updates.notes && <pre className="notes">{updates.notes}</pre>}
-                    <p className="hint">
-                      {updates.webUrl
-                        ? "Si l'installation automatique est activée, l'application l'installe seule au prochain essai. Sinon, installez l'APK."
-                        : "Cette version modifie la partie Android : installez l'APK une fois à la main. Les mises à jour suivantes de l'interface seront automatiques."}
-                    </p>
-                    <div className="update-actions">
-                      <button className="btn primary" onClick={() => openExternal(updates.apkUrl || updates.pageUrl)}>
-                        <Icon name="download" size={16} />
-                        {updates.apkUrl ? "Télécharger l'APK" : 'Voir la publication'}
-                      </button>
-                      {updates.apkUrl && (
-                        <button className="btn" onClick={() => openExternal(updates.pageUrl)}>Détails</button>
-                      )}
-                    </div>
+                    {apkAvailable ? (
+                      renderApkBox()
+                    ) : updates.webUrl ? (
+                      <>
+                        <p className="hint">
+                          Nouvelle interface : elle s'installe toute seule au prochain essai automatique.
+                        </p>
+                        <div className="update-actions">
+                          {nativeUpdater && (
+                            <button
+                              className="btn primary"
+                              onClick={() => {
+                                installingRef.current = true;
+                                setUpdates({ ...updates, state: 'installing' });
+                                try {
+                                  native.installWebUpdate(updates.webUrl, updates.version);
+                                } catch {
+                                  installingRef.current = false;
+                                  setUpdates(updates);
+                                }
+                              }}
+                            >
+                              <Icon name="download" size={16} /> Installer l'interface
+                            </button>
+                          )}
+                          <button className="btn" onClick={() => openExternal(updates.pageUrl)}>
+                            Détails
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="update-actions">
+                        <button className="btn primary" onClick={() => openExternal(updates.pageUrl)}>
+                          Voir la publication
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
                 {updates.state === 'uptodate' && (
                   <p className="ok-text"><Icon name="check" size={14} /> Vous avez la dernière version ({effectiveVersion}).</p>
                 )}
-                {updates.state === 'uptodate' && updates.apkUrl && compareVersions(updates.version, apkVersion) > 0 && (
-                  <p className="hint">
-                    Un APK plus récent ({updates.version}) existe pour la partie Android :{' '}
-                    <button className="link-btn" onClick={() => openExternal(updates.apkUrl)}>
-                      Télécharger l'APK
-                    </button>{' '}
-                    (installation à faire une fois à la main).
-                  </p>
-                )}
+                {updates.state === 'uptodate' && apkAvailable && renderApkBox()}
                 {updates.state === 'norepo' && (
                   <p className="hint">Aucune publication trouvée pour ce dépôt. Vérifiez le nom (format compte/nom).</p>
                 )}

@@ -25,6 +25,20 @@
 
         </activity>
 
+        <!-- Resultat de l'installation Android (mise a jour de l'APK depuis l'application). -->
+        <receiver
+            android:name=".ApkInstallReceiver"
+            android:exported="false" />
+
+        <!-- Rouvre l'application seule apres une mise a jour installee depuis l'application. -->
+        <receiver
+            android:name=".RelaunchReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -39,4 +53,8 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Installer la mise a jour de l'APK depuis l'application (bouton « Faire la mise a jour »). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 12 et plus : mise a jour silencieuse d'une application par elle-meme. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 </manifest>

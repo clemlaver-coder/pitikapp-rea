@@ -56,6 +56,10 @@ export async function checkForUpdate(repo, currentVersion) {
   const apk = assets.find((a) => /\.apk$/i.test(a.name || ''));
   // Archive de l'interface (dist Vite) pour la mise a jour automatique sans passer par l'installateur Android.
   const web = assets.find((a) => /-web\.zip$/i.test(a.name || ''));
+  // Le workflow ecrit « Partie Android modifiee : oui/non » dans la publication.
+  // Une version qui ne change que l'interface n'a pas besoin d'un nouvel APK.
+  const marker = /Partie Android modifi[^\n:]*:\s*(oui|non)/i.exec(data.body || '');
+  const androidChanged = marker ? marker[1].toLowerCase() === 'oui' : null;
   const info = {
     repo: clean,
     version: raw.replace(/^v/i, ''),
@@ -63,6 +67,7 @@ export async function checkForUpdate(repo, currentVersion) {
     pageUrl: data.html_url || `https://github.com/${clean}/releases/latest`,
     apkUrl: apk ? apk.browser_download_url : null,
     webUrl: web ? web.browser_download_url : null,
+    androidChanged,
   };
   if (compareVersions(info.version, currentVersion) > 0) return { state: 'available', ...info };
   return { state: 'uptodate', ...info };

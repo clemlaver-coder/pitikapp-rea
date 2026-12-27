@@ -117,7 +117,7 @@ export default function SetupWizard({ initial, theme, setTheme, brightness, setB
               <li>Quelques questions pour tout configurer correctement.</li>
               <li>Ensuite, l'écran affiche le tableau de bord seul, sans barres en haut ni en bas.</li>
               <li>Pour changer un réglage plus tard : touchez une fois l'écran, les barres apparaissent.</li>
-              <li>Les mises à jour de l'interface s'installent toutes seules.</li>
+              <li>Les mises à jour s'installent toutes seules : l'interface en arrière-plan, et l'application Android avec le bouton « Faire la mise à jour ».</li>
             </ul>
           </>
         )}
@@ -243,7 +243,9 @@ export default function SetupWizard({ initial, theme, setTheme, brightness, setB
             <h1>Mises à jour</h1>
             <p className="setup-lead">
               Le boîtier se met à jour sans que vous y touchiez : l'application vérifie GitHub et installe seule
-              les nouvelles versions de l'interface, sans confirmation sur le téléphone.
+              les nouvelles versions de l'interface, sans confirmation sur le téléphone. Quand une version modifie
+              l'application Android, le bouton « Faire la mise à jour » la télécharge et l'installe sans navigateur
+              (silencieusement sur Android 12 et plus, sinon Android demande de toucher « Mettre à jour »).
             </p>
             <div className="setting-row">
               <span className="row-label">Mises à jour automatiques</span>

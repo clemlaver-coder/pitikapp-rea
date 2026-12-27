@@ -11,6 +11,7 @@ Pensé pour un téléphone ou une tablette installé dans le boîtier du PC : on
 
 - **Assistant de premier lancement** : à la première ouverture, une suite de questions configure tout (adresse du PC, thème, luminosité, widgets à afficher, mises à jour automatiques). L'application affiche uniquement les vraies valeurs du PC (processeur, carte graphique, mémoire, températures, ventilateur, réseau, disque). Aucune valeur simulée par défaut.
 - **Tableau de bord clair** : widgets avec jauge, valeur et mini-graphique.
+- **Tableau de bord adapté au téléphone** : sur l'application Android (ou un écran tactile), les widgets se répartissent tout seuls en colonnes et en lignes pour tenir sur l'écran du téléphone, sans défilement, en portrait comme en paysage. Le PC (navigateur avec souris) garde sa disposition classique.
 - **Températures** : température du processeur, température de la carte graphique, ventilateur GPU et carte « Températures » qui regroupe tout.
 - **Onglet Personnaliser** : aperçu en direct du tableau de bord, valeur réelle affichée sur chaque widget, ajout, retrait, taille (petit ou large) et ordre des widgets. Nouveaux widgets : ventilateur GPU et mémoire GPU.
 - **Serveur discret** : le serveur tourne en arrière-plan, sans fenêtre dans la barre des tâches. Une icône Pitikapp apparaît près de l'horloge (dans les icônes masquées, petit chevron à côté de l'heure). Clic sur l'icône : **Ouvrir le tableau de bord**, **Adresse du PC** (l'adresse à saisir dans l'application), **Ouvrir le journal**, **Arrêter le serveur**. Un double-clic sur l'icône ouvre le tableau de bord. Les journaux sont dans `server/server.log` et `server/server-error.log`.
@@ -21,12 +22,13 @@ Pensé pour un téléphone ou une tablette installé dans le boîtier du PC : on
 - **Écran noir en veille** : quand le PC se met en veille, s'éteint ou reste injoignable, l'application n'affiche plus rien (même si le PC dort déjà au lancement). Elle se reconnecte seule au réveil. Touchez l'écran noir pour revenir au tableau de bord.
 - **Mode démo** : valeurs simulées, uniquement si vous le choisissez (bouton « Essayer sans PC »).
 - **Thème sombre et thème clair**.
-- **Mises à jour automatiques** : l'application vérifie GitHub toute seule (au lancement, au retour au premier plan et toutes les 3 heures). Si une nouvelle version contient l'archive `Pitikapp-Rea-web.zip`, elle la télécharge et l'installe sans aucune confirmation sur le téléphone, puis redémarre l'interface. Un changement de la partie Android demande une seule fois d'installer l'APK à la main (bouton **Télécharger l'APK** dans Réglages).
+- **Mises à jour automatiques** : l'application vérifie GitHub toute seule (au lancement, au retour au premier plan et toutes les 3 heures). Si une nouvelle version contient l'archive `Pitikapp-Rea-web.zip`, elle la télécharge et l'installe sans aucune confirmation sur le téléphone, puis redémarre l'interface.
+- **Mise à jour de l'application en un appui** : quand une version modifie la partie Android, un bandeau (et **Réglages → Mises à jour**) propose **Faire la mise à jour**. L'application télécharge l'APK elle-même, vérifie sa signature et le donne à Android, sans navigateur : installation silencieuse sur Android 12 et plus quand le système l'autorise, sinon Android affiche sa fenêtre « Mettre à jour ». L'application se rouvre toute seule après l'installation (autoriser une fois « Affichage par-dessus les autres applications » ; sinon touchez une fois l'icône Pitikapp). Les versions qui ne changent que l'interface n'affichent pas ce bouton : leur mise à jour reste automatique.
 
 ## Installation
 
 1. Sur le PC : lancez `server/start-server.bat`. Pour voir aussi la température du processeur, lancez plutôt `server/start-server-admin.bat` (Windows demande l'accord administrateur). Le serveur tourne en arrière-plan, sans fenêtre dans la barre des tâches : une icône Pitikapp apparaît près de l'horloge (dans les icônes masquées). Cliquez sur l'icône → **Adresse du PC** : elle s'affiche, par exemple `192.168.1.20:45800`.
-2. Sur le téléphone : installez `Pitikapp-Rea.apk` (Android 8 ou plus récent).
+2. Sur le téléphone : installez `Pitikapp-Rea.apk` (Android 8 ou plus récent). Cette installation à la main ne sert qu'une fois : ensuite, l'application se met à jour elle-même avec le bouton **Faire la mise à jour**.
 3. Ouvrez l'application. Au premier lancement, l'assistant pose toutes les questions : adresse du PC (affichée sur le PC), thème, luminosité, widgets à afficher et mises à jour automatiques. À la fin, le tableau de bord s'affiche en plein écran, sans barres.
    Le PC et le téléphone doivent être sur le même Wi-Fi.
 4. Plus tard, pour changer un réglage : touchez une fois l'écran, les barres du haut et du bas apparaissent (Tableau de bord, Personnaliser, Réglages). Sur le tableau de bord, elles se cachent seules après quelques secondes. Pour tout reconfigurer : **Réglages → Refaire la configuration**.
@@ -57,18 +59,24 @@ L'application compare la version de l'interface (`version` dans `package.json`, 
 - L'application vérifie GitHub toute seule : au lancement, au retour au premier plan et toutes les 3 heures.
 - Si la nouvelle version contient `Pitikapp-Rea-web.zip`, l'application Android la télécharge, remplace son interface et redémarre : aucune touche à l'écran, aucune confirmation Android.
 - Elle utilise ensuite cette nouvelle interface (stockée dans le dossier privé de l'application) tant qu'elle est plus récente que celle de l'APK installé. Si un APK plus récent est installé un jour, l'interface de l'APK reprend le dessus.
-- Si l'APK installé est plus ancien que la dernière publication, **Réglages → Mises à jour** affiche « Un APK plus récent existe » avec le bouton **Télécharger l'APK** (installation unique à faire à la main). L'écran reste allumé même avant cette installation grâce à la veille d'écran (Wake Lock) intégrée à l'interface.
+- L'écran reste allumé même avant une installation de l'APK grâce à la veille d'écran (Wake Lock) intégrée à l'interface.
 
-### Mise à jour de la partie Android (APK)
+### Mise à jour de la partie Android (APK) : bouton « Faire la mise à jour »
 
-- Si une version modifie le code Android (nouvelle permission, nouveau pont natif, etc.), l'APK doit être installé une fois à la main : **Réglages → Mises à jour → Télécharger l'APK**.
-- Après cette installation, les mises à jour d'interface redeviennent automatiques.
+- Si une version modifie le code Android (nouvelle permission, nouveau pont natif, etc.), l'application le signale : bandeau sur le tableau de bord et encadré **Application Android** dans **Réglages → Mises à jour**, avec le bouton **Faire la mise à jour**. Le workflow GitHub écrit dans chaque publication « Partie Android modifiée dans cette version : oui/non » (d'après les changements dans `android/app/src/main/java`, `AndroidManifest.xml` et `res`) ; une version « non » ne propose pas ce bouton.
+- Un appui sur **Faire la mise à jour** : l'application télécharge l'APK depuis GitHub (avec la progression), vérifie qu'il s'agit bien de Pitikapp, plus récent et signé avec la même clé, puis ouvre l'installation Android. Aucun navigateur, aucun fichier à retrouver.
+- **Android 12 et plus** : Android installe la mise à jour tout seul, sans confirmation (permissions `REQUEST_INSTALL_PACKAGES` et `UPDATE_PACKAGES_WITHOUT_USER_ACTION`).
+- **Android 8 à 11** (ou si Android demande quand même) : une fenêtre Android s'ouvre, touchez **Mettre à jour**.
+- Au premier essai, Android peut demander deux autorisations une seule fois : **Installer des applications inconnues** (obligatoire) et **Affichage par-dessus les autres applications** (facultatif, pour que Pitikapp se rouvre toute seule après l'installation ; sans elle, touchez l'icône Pitikapp). L'application ouvre les réglages correspondants et continue toute seule au retour (`onResume`).
+- Après l'installation, l'application se rouvre seule sur la nouvelle version (`MY_PACKAGE_REPLACED`).
+- Les mises à jour d'interface restent automatiques et sans confirmation.
+- Depuis une version 1.5.1 ou plus ancienne : cette ancienne application ne sait pas encore s'installer seule. Installez l'APK une dernière fois à la main (bouton **Télécharger l'APK**) ; ensuite, les mises à jour se font avec **Faire la mise à jour**.
 
 ### Publier une nouvelle version
 
-1. Augmentez `version` dans `package.json` et, dans `android/app/build.gradle`, mettez le même numéro dans `versionName` et ajoutez 1 à `versionCode` (exemple : `1.5.0` → `1.6.0`, `versionCode` 8 → 9). L'APK publié porte ainsi toujours le numéro de la publication.
+1. Augmentez `version` dans `package.json` et, dans `android/app/build.gradle`, mettez le même numéro dans `versionName` et ajoutez 1 à `versionCode` (exemple : `1.6.0` → `1.7.0`, `versionCode` 10 → 11). L'APK publié porte ainsi toujours le numéro de la publication.
 2. Faites un commit, puis poussez une étiquette : `git tag v1.4.0 && git push origin v1.4.0`.
-3. Le workflow GitHub Actions construit l'APK signé et l'archive `Pitikapp-Rea-web.zip`, puis crée la publication GitHub avec les deux fichiers et les notes de version.
+3. Le workflow GitHub Actions construit l'APK signé et l'archive `Pitikapp-Rea-web.zip`, indique si la partie Android a changé (`android/app/src/main/java`, `AndroidManifest.xml`, `res`) et crée la publication GitHub avec les deux fichiers et les notes de version.
 4. Les téléphones configurés installent l'archive web tout seuls à la vérification suivante (dans les 3 heures, ou tout de suite au retour au premier plan).
 
 Le workflow peut aussi être lancé à la main (onglet **Actions → Build APK et publication → Run workflow**).
@@ -118,7 +126,9 @@ Pour installer une version sur un téléphone qui a déjà l'ancien APK de test 
 - Interface : React 19 + Vite.
 - Serveur discret : `server/start-server.bat` lance `server/start-hidden.vbs` (sans fenêtre), qui démarre `server/tray.ps1` (icône de la zone de notification). Ce script lance le serveur Node sans fenêtre et propose : ouvrir le tableau de bord, voir l'adresse du PC, ouvrir le journal, arrêter le serveur.
 - Serveur : Node.js, `systeminformation`, `ws` (WebSocket sur le port 45800).
-- Mobile : Capacitor 9. Le pont natif `PitikNav` (Java) gère le plein écran permanent, la luminosité, l'ouverture des liens et la mise à jour automatique de l'interface (`PitikNav.installWebUpdate`).
+- Mobile : Capacitor 9. Le pont natif `PitikNav` (Java) gère le plein écran permanent, la luminosité, l'ouverture des liens et les mises à jour (`PitikNav.installWebUpdate` pour l'interface, `PitikNav.installApkUpdate` pour l'APK).
 - Mises à jour : API GitHub `releases/latest` (aucune clé nécessaire). L'archive web est téléchargée par le code Java, vérifiée (taille, chemins, `index.html`) puis servie par Capacitor depuis le dossier privé de l'application.
+- Mise à jour de l'APK : téléchargement Java (progression envoyée à l'interface), contrôle du paquet, de la version et de l'empreinte SHA-256 de la signature, puis `PackageInstaller` (`ApkInstallReceiver` pour la confirmation Android, `RelaunchReceiver` pour rouvrir l'application après `MY_PACKAGE_REPLACED`).
+- Tableau de bord adapté au téléphone : `src/fit.js` choisit le nombre de colonnes et la hauteur des cartes selon l'écran (grille pleine, sans défilement) ; en dessous de 860 px, ou sur écran tactile, la disposition mobile est conservée même en paysage.
 - Réglages partagés : messages WebSocket `layout` (liste ordonnée des widgets avec leur taille), enregistrés dans `server/layout.json` et renvoyés à chaque appareil connecté. Le téléphone n'envoie jamais de disposition vide : c'est le navigateur du PC qui envoie la sienne le premier.
 - Aucune donnée ne quitte le réseau local, sauf la vérification de version qui interroge GitHub.
