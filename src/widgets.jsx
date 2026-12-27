@@ -33,6 +33,16 @@ const PATHS = {
   compress: 'M4 9h5V4 M20 9h-5V4 M4 15h5v5 M20 15h-5v5',
   download: 'M12 4v12 M6 11l6 6l6 -6 M4 20h16',
   fan: 'M3 8h11a3 3 0 1 0 -3 -3 M3 12h15a3 3 0 1 1 -3 3 M3 16h8',
+  music: 'M9 18V5l12 -2v13 M9 18a3 3 0 1 1 -6 0a3 3 0 0 1 6 0 M21 16a3 3 0 1 1 -6 0a3 3 0 0 1 6 0',
+  play: 'M7 4l13 8l-13 8z',
+  pause: 'M8 5v14 M16 5v14',
+  prev: 'M19 20L9 12l10 -8v16 M5 5v14',
+  next: 'M5 4l10 8l-10 8z M19 5v14',
+  volume: 'M11 5L6 9H2v6h4l5 4V5z M15.5 8.5a5 5 0 0 1 0 7 M18.4 5.6a9 9 0 0 1 0 12.8',
+  volumeLow: 'M11 5L6 9H2v6h4l5 4V5z M15.5 8.5a5 5 0 0 1 0 7',
+  mute: 'M11 5L6 9H2v6h4l5 4V5z M22 9l-5 6 M17 9l5 6',
+  lock: 'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4',
+  power: 'M18.36 6.64a9 9 0 1 1 -12.73 0 M12 2v10',
 };
 
 export function Icon({ name, size }) {
@@ -112,8 +122,44 @@ export const WIDGET_CATALOG = {
     max: null,
     color: '#ff9f43',
     custom: 'temps',
+    defaultWide: true,
     get: (s) => s.cpu.temp ?? s.gpu.temp,
     format: (v) => Math.round(v),
+    sub: () => '',
+  },
+  music: {
+    label: 'Musique',
+    icon: 'music',
+    unit: '',
+    max: null,
+    color: '#f472b6',
+    custom: 'music',
+    defaultWide: true,
+    get: () => null,
+    format: (v) => String(v),
+    sub: () => '',
+  },
+  clock: {
+    label: 'Horloge',
+    icon: 'clock',
+    unit: '',
+    max: null,
+    color: '#38bdf8',
+    custom: 'clock',
+    get: () => null,
+    format: (v) => String(v),
+    sub: () => '',
+  },
+  controls: {
+    label: 'Contrôles du PC',
+    icon: 'power',
+    unit: '',
+    max: null,
+    color: '#2ec4a6',
+    custom: 'controls',
+    defaultWide: true,
+    get: () => null,
+    format: (v) => String(v),
     sub: () => '',
   },
   netDown: {
@@ -168,6 +214,11 @@ export const WIDGET_CATALOG = {
   },
 };
 
+// Taille par defaut d'un widget quand on l'ajoute (les cartes a contenu riche sont larges).
+export function defaultWide(type) {
+  return !!WIDGET_CATALOG[type]?.defaultWide;
+}
+
 export const DEFAULT_WIDGETS = [
   { id: 'w1', type: 'cpu', wide: false },
   { id: 'w2', type: 'gpu', wide: false },
@@ -190,6 +241,36 @@ export function makeEmptyStats() {
     gpu: { model: '', usage: null, temp: null, fan: null, memUsed: null, memTotal: null },
     net: { rx: null, tx: null },
     disk: { usage: null, used: null, size: null },
+    media: null,
+  };
+}
+
+// Morceaux de demonstration du widget Musique (mode demo uniquement).
+const DEMO_TRACKS = [
+  { title: 'Nuit étoilée', artist: 'Démo Sonore', album: 'Mode démo', app: 'Démo', duration: 214 },
+  { title: 'Route sans fin', artist: 'Les Tests', album: 'Mode démo', app: 'Démo', duration: 188 },
+];
+
+export function demoMedia(t) {
+  const loop = DEMO_TRACKS.reduce((a, x) => a + x.duration, 0);
+  let pos = (t / 1000) % loop;
+  let track = DEMO_TRACKS[0];
+  for (const tr of DEMO_TRACKS) {
+    if (pos < tr.duration) {
+      track = tr;
+      break;
+    }
+    pos -= tr.duration;
+  }
+  return {
+    status: 'playing',
+    title: track.title,
+    artist: track.artist,
+    album: track.album,
+    app: track.app,
+    position: Math.round(pos * 10) / 10,
+    duration: track.duration,
+    artHash: '',
   };
 }
 
@@ -213,5 +294,6 @@ export function makeDemoStats(t) {
     gpu: { model: 'RTX 4070 (démo)', usage: gpu, temp: gpuTemp, fan: 35 + wave(16000, 0.8) * 25, memUsed: 1800 + wave(21000, 0.8) * 2400, memTotal: 12288 },
     net: { rx: netRx, tx: netTx },
     disk: { usage: 63.4, used: 634 * 1073741824, size: 1000 * 1073741824 },
+    media: demoMedia(t),
   };
 }

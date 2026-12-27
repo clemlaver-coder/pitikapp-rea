@@ -2,22 +2,34 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
+import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import si from 'systeminformation';
 import pkg from '../package.json' with { type: 'json' };
+import { isAllowedCommandOrigin } from './origin.js';
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.resolve(__dirname, '../dist');
 const EXTRA_TEMPS_SCRIPT = path.join(__dirname, 'read-extra-temps.ps1');
+const MEDIA_SCRIPT = path.join(__dirname, 'media-watch.ps1');
+const CONTROL_SCRIPT = path.join(__dirname, 'pc-control.ps1');
 const SERVER_VERSION = pkg.version;
 const PORT = Number(process.env.PORT) || 45800;
 const LAYOUT_FILE = process.env.PITIK_LAYOUT_FILE || path.join(__dirname, 'layout.json');
 const MAX_LAYOUT_WIDGETS = 40;
 const PARENT_PID = Number(process.env.PITIK_PARENT_PID) || 0;
+// Adresses de ce PC : seules les pages servies par le PC et l'application Android
+// (origine http://localhost) peuvent envoyer des commandes au PC.
+const LOCAL_HOSTS = new Set();
+for (const list of Object.values(os.networkInterfaces())) {
+  for (const i of list || []) {
+    if (i && i.address) LOCAL_HOSTS.add(String(i.address).toLowerCase());
+  }
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -30,17 +42,37 @@ const MIME = {
 };
 
 const httpServer = http.createServer((req, res) => {
-  if (!fs.existsSync(DIST)) {
-    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end("Serveur Pitikapp actif. Lancez \"npm run build\" pour aussi servir l'interface web.");
-    return;
-  }
   let urlPath;
+  let query;
   try {
-    urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    const u = new URL(req.url, 'http://x');
+    urlPath = decodeURIComponent(u.pathname);
+    query = u.searchParams;
   } catch {
     res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Requete invalide');
+    return;
+  }
+  // Pochette de la musique en cours (image envoyee par le telephone ou le navigateur).
+  if (urlPath === '/api/media/art') {
+    const v = query.get('v') || '';
+    const art = mediaArt;
+    if (!art.data || (v && v !== art.hash)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end('Aucune pochette');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': art.mime,
+      'Content-Length': art.data.length,
+      'Cache-Control': v ? 'public, max-age=86400, immutable' : 'no-cache',
+    });
+    res.end(art.data);
+    return;
+  }
+  if (!fs.existsSync(DIST)) {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end("Serveur Pitikapp actif. Lancez \"npm run build\" pour aussi servir l'interface web.");
     return;
   }
   let file = path.join(DIST, urlPath === '/' ? 'index.html' : urlPath);
@@ -55,6 +87,128 @@ const httpServer = http.createServer((req, res) => {
 });
 
 const wss = new WebSocketServer({ server: httpServer });
+
+// ---------- Musique en cours (Windows GSMTC) ----------
+// Un script PowerShell tourne en fond et envoie l'etat de la lecture (titre, artiste,
+// position, duree, pochette). Le telephone l'affiche et peut piloter la lecture.
+function emptyMedia() {
+  return { status: 'none', title: '', artist: '', album: '', app: '', position: 0, duration: 0, artHash: '' };
+}
+let lastMedia = emptyMedia();
+let mediaArt = { hash: '', mime: 'image/jpeg', data: null };
+let mediaProc = null;
+let mediaLastLineAt = 0;
+let mediaWarned = false;
+let shuttingDown = false;
+
+function applyMediaLine(line) {
+  let m;
+  try {
+    m = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (!m || m.type !== 'media') return;
+  const str = (v) => (typeof v === 'string' ? v.slice(0, 200) : '');
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+  const status = m.status === 'playing' || m.status === 'paused' || m.status === 'stopped' ? m.status : 'none';
+  const artHash = typeof m.artHash === 'string' ? m.artHash.replace(/[^a-f0-9]/gi, '').toLowerCase().slice(0, 64) : '';
+  // La pochette n'arrive qu'au changement de morceau (base64) : on la garde en memoire.
+  if (typeof m.artBase64 === 'string' && artHash && artHash !== mediaArt.hash && m.artBase64.length <= 3000000) {
+    try {
+      const data = Buffer.from(m.artBase64, 'base64');
+      if (data.length > 0 && data.length <= 2200000) {
+        const declared = typeof m.artMime === 'string' ? m.artMime.toLowerCase() : '';
+        let mime = 'image/jpeg';
+        if (declared === 'image/png' || data[0] === 0x89) mime = 'image/png';
+        else if (declared === 'image/webp') mime = 'image/webp';
+        else if (declared === 'image/gif') mime = 'image/gif';
+        mediaArt = { hash: artHash, mime, data };
+      }
+    } catch {}
+  }
+  lastMedia = {
+    status,
+    title: status === 'none' ? '' : str(m.title),
+    artist: status === 'none' ? '' : str(m.artist),
+    album: status === 'none' ? '' : str(m.album),
+    app: status === 'none' ? '' : str(m.app).replace('Lecteur multimedia', 'Lecteur multimédia'),
+    position: status === 'none' ? 0 : Math.round(num(m.position) * 10) / 10,
+    duration: status === 'none' ? 0 : Math.round(num(m.duration) * 10) / 10,
+    artHash: status === 'none' ? '' : artHash,
+  };
+  if (status === 'none' && mediaArt.data) mediaArt = { hash: '', mime: 'image/jpeg', data: null };
+}
+
+function startMediaWatch() {
+  if (process.platform !== 'win32' || shuttingDown) return;
+  let child;
+  try {
+    child = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', MEDIA_SCRIPT, '-ParentPid', String(process.pid)],
+      { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
+    );
+  } catch {
+    setTimeout(startMediaWatch, 15000);
+    return;
+  }
+  mediaProc = child;
+  mediaLastLineAt = Date.now();
+  const rl = readline.createInterface({ input: child.stdout });
+  rl.on('line', (line) => {
+    mediaLastLineAt = Date.now();
+    applyMediaLine(line);
+  });
+  child.stderr.on('data', (d) => {
+    const text = String(d).trim();
+    if (text && !mediaWarned) {
+      mediaWarned = true;
+      console.error('Musique : ' + text.slice(0, 300));
+    }
+  });
+  const onDone = () => {
+    if (mediaProc !== child) return;
+    mediaProc = null;
+    lastMedia = emptyMedia();
+    mediaArt = { hash: '', mime: 'image/jpeg', data: null };
+    if (!shuttingDown) setTimeout(startMediaWatch, 15000);
+  };
+  child.on('exit', onDone);
+  child.on('error', onDone);
+}
+
+// Commandes envoyees par le telephone (musique, volume, verrouillage, veille, extinction).
+// Liste fixe : tout autre nom est ignore. "repeat" = nombre de crans de volume (6 %).
+const PC_COMMANDS = {
+  playpause: { repeat: 0 },
+  next: { repeat: 0 },
+  prev: { repeat: 0 },
+  stop: { repeat: 0 },
+  volup: { repeat: 3 },
+  voldown: { repeat: 3 },
+  mute: { repeat: 0 },
+  lock: { repeat: 0 },
+  sleep: { repeat: 0 },
+  restart: { repeat: 0 },
+  shutdown: { repeat: 0 },
+};
+let lastCommandAt = 0;
+
+function handleCommand(msg) {
+  if (process.platform !== 'win32') return;
+  const action = typeof msg.action === 'string' ? msg.action : '';
+  const cmd = Object.prototype.hasOwnProperty.call(PC_COMMANDS, action) ? PC_COMMANDS[action] : null;
+  if (!cmd) return;
+  const now = Date.now();
+  if (now - lastCommandAt < 150) return;
+  lastCommandAt = now;
+  const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', CONTROL_SCRIPT, '-Action', action];
+  if (cmd.repeat) args.push('-Repeat', String(cmd.repeat));
+  execFile('powershell.exe', args, { timeout: 12000, windowsHide: true }, (err, stdout, stderr) => {
+    if (err) console.error('Commande PC ' + action + ' : ' + String(stderr || err.message).trim().slice(0, 200));
+  });
+}
 
 let lastGpu = { model: 'GPU', usage: null, temp: null, fan: null, memUsed: null, memTotal: null };
 let lastNet = { rx: 0, tx: 0 };
@@ -257,6 +411,7 @@ function payload() {
     gpu,
     net: lastNet,
     disk: lastDisk,
+    media: lastMedia,
   });
 }
 
@@ -315,7 +470,17 @@ function saveLayout() {
 
 loadLayout();
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
+  const headers = req && req.headers ? req.headers : {};
+  // Les commandes (extinction, verrouillage...) et la disposition de l'ecran ne sont
+  // acceptees que des pages du PC et de l'application Android, pas d'une page web
+  // ouverte sur un autre site (ni d'un script d'un autre appareil du reseau).
+  const canCommand = isAllowedCommandOrigin(
+    headers.origin,
+    headers.host,
+    LOCAL_HOSTS,
+    req && req.socket ? req.socket.remoteAddress : ''
+  );
   // Les valeurs ne sont envoyees qu'une fois la premiere lecture terminee (pas de valeurs vides).
   if (firstCollectDone) ws.send(payload());
   // Disposition actuelle : le client l'applique, ou envoie la sienne si elle est vide.
@@ -327,7 +492,13 @@ wss.on('connection', (ws) => {
     } catch {
       return;
     }
-    if (!msg || msg.type !== 'layout') return;
+    if (!msg) return;
+    if (msg.type === 'cmd') {
+      if (canCommand) handleCommand(msg);
+      return;
+    }
+    if (msg.type !== 'layout') return;
+    if (!canCommand) return;
     const widgets = sanitizeLayout(msg.widgets);
     if (widgets == null) return;
     layoutWidgets = widgets;
@@ -362,6 +533,22 @@ if (PARENT_PID) {
     }
   }, 5000);
 }
+
+startMediaWatch();
+// Si le script de la musique ne repond plus (plus de ligne depuis 20 s), on le relance.
+setInterval(() => {
+  if (mediaProc && Date.now() - mediaLastLineAt > 20000) {
+    try {
+      mediaProc.kill();
+    } catch {}
+  }
+}, 10000);
+process.on('exit', () => {
+  shuttingDown = true;
+  try {
+    if (mediaProc) mediaProc.kill();
+  } catch {}
+});
 
 await collect();
 firstCollectDone = true;

@@ -3,6 +3,7 @@ import {
   Icon,
   WIDGET_CATALOG,
   DEFAULT_WIDGETS,
+  defaultWide,
   makeDemoStats,
   makeEmptyStats,
   tempColor,
@@ -104,6 +105,20 @@ function widgetLive(type, stats) {
     const g = stats.gpu.temp == null ? '--' : `${Math.round(stats.gpu.temp)} °C`;
     const none = stats.cpu.temp == null && stats.gpu.temp == null;
     return { text: `CPU ${c} · GPU ${g}`, color: '#ff9f43', dim: none, def };
+  }
+  if (def.custom === 'music') {
+    const m = stats.media;
+    const active = !!m && m.status !== 'none' && !!(m.title || m.artist);
+    return active
+      ? { text: m.title || m.artist, color: def.color, dim: false, def }
+      : { text: 'Aucune lecture', color: 'var(--text-dim)', dim: true, def };
+  }
+  if (def.custom === 'clock') {
+    const time = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    return { text: time, color: def.color, dim: false, def };
+  }
+  if (def.custom === 'controls') {
+    return { text: 'Prêt', color: def.color, dim: false, def };
   }
   const raw = def.get(stats);
   const value = raw == null || Number.isNaN(raw) ? null : raw;
@@ -217,10 +232,273 @@ function TempCard({ stats, widget }) {
   );
 }
 
-function WidgetCard({ widget, stats, history }) {
+function fmtMediaTime(sec) {
+  const s = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// Carte Musique : morceau en cours sur le PC, pochette, barre de progression et commandes.
+function MusicCard({ widget, stats, now, artBase, canControl, mediaOldServer, onControl }) {
+  const m = stats.media;
+  const [artFailed, setArtFailed] = useState(false);
+  const artHash = m && m.artHash ? String(m.artHash) : '';
+  useEffect(() => {
+    setArtFailed(false);
+  }, [artHash]);
+  const color = '#f472b6';
+  const head = (
+    <header className="card-head">
+      <span className="card-icon" style={{ color, background: `${color}1f` }}>
+        <Icon name="music" size={16} />
+      </span>
+      <span className="card-label">Musique</span>
+      {m && m.status !== 'none' && m.app && <span className="music-app">{m.app}</span>}
+    </header>
+  );
+  if (mediaOldServer) {
+    return (
+      <article className={`card${widget.wide ? ' wide' : ''} music-card`}>
+        {head}
+        <div className="music-empty">
+          <span className="music-empty-ico"><Icon name="refresh" size={20} /></span>
+          <div>
+            <div className="music-title">Serveur du PC à relancer</div>
+            <div className="music-artist">{OLD_SERVER_NOTE}</div>
+          </div>
+        </div>
+      </article>
+    );
+  }
+  const active = !!m && m.status !== 'none' && !!(m.title || m.artist);
+  if (!active) {
+    return (
+      <article className={`card${widget.wide ? ' wide' : ''} music-card`}>
+        {head}
+        <div className="music-empty">
+          <span className="music-empty-ico"><Icon name="music" size={20} /></span>
+          <div>
+            <div className="music-title">Aucune musique en cours</div>
+            <div className="music-artist">Lancez une lecture sur le PC : Spotify, Deezer, un navigateur…</div>
+          </div>
+        </div>
+      </article>
+    );
+  }
+  const playing = m.status === 'playing';
+  const duration = Number.isFinite(m.duration) && m.duration > 0 ? m.duration : 0;
+  let position = Number.isFinite(m.position) && m.position > 0 ? m.position : 0;
+  if (playing && stats.time) {
+    const drift = (now - stats.time) / 1000;
+    if (drift > 0 && drift < 3) position += drift;
+  }
+  if (duration > 0) position = Math.min(position, duration);
+  const progress = duration > 0 ? Math.max(0, Math.min(100, (position / duration) * 100)) : 0;
+  const showArt = !!artHash && !!artBase && !artFailed;
+  const sub = [m.artist, m.album].filter(Boolean).join(' · ');
+  return (
+    <article className={`card${widget.wide ? ' wide' : ''} music-card`}>
+      {head}
+      <div className="music-main">
+        <div className="music-art">
+          {showArt ? (
+            <img src={`${artBase}?v=${encodeURIComponent(artHash)}`} alt="" onError={() => setArtFailed(true)} />
+          ) : (
+            <Icon name="music" size={24} />
+          )}
+        </div>
+        <div className="music-info">
+          <div className="music-title">{m.title || m.artist}</div>
+          <div className="music-artist">{sub || 'Lecture en cours'}</div>
+        </div>
+        <div className="music-controls">
+          <button className="mctl" onClick={() => onControl && onControl('prev')} disabled={!canControl} aria-label="Morceau précédent">
+            <Icon name="prev" size={17} />
+          </button>
+          <button
+            className="mctl play"
+            onClick={() => onControl && onControl('playpause')}
+            disabled={!canControl}
+            aria-label={playing ? 'Mettre en pause' : 'Lire'}
+          >
+            <Icon name={playing ? 'pause' : 'play'} size={19} />
+          </button>
+          <button className="mctl" onClick={() => onControl && onControl('next')} disabled={!canControl} aria-label="Morceau suivant">
+            <Icon name="next" size={17} />
+          </button>
+        </div>
+      </div>
+      <div className="music-progress">
+        <div className="music-bar"><span style={{ width: `${progress}%` }} /></div>
+        <div className="music-times">
+          <span>{fmtMediaTime(position)}</span>
+          {duration > 0 && <span>{fmtMediaTime(duration)}</span>}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+// Carte Horloge : heure et date du telephone (ou du navigateur).
+function ClockCard({ widget, now }) {
+  const d = new Date(now);
+  const time = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const dateRaw = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const date = dateRaw.charAt(0).toUpperCase() + dateRaw.slice(1);
+  return (
+    <article className={`card${widget.wide ? ' wide' : ''} clock-card`}>
+      <header className="card-head">
+        <span className="card-icon" style={{ color: '#38bdf8', background: '#38bdf81f' }}>
+          <Icon name="clock" size={16} />
+        </span>
+        <span className="card-label">Horloge</span>
+      </header>
+      <div className="clock-body">
+        <div className="clock-time">
+          {time}
+          <span className="clock-sec">{String(d.getSeconds()).padStart(2, '0')}</span>
+        </div>
+        <div className="clock-date">{date}</div>
+      </div>
+    </article>
+  );
+}
+
+// Message affiche par les cartes Musique et Controles tant que l'ancien serveur tourne.
+const OLD_SERVER_NOTE = 'Sur le PC : icône Pitikapp près de l’horloge → Arrêter le serveur, puis relancez server/start-server.bat.';
+
+const PC_CONFIRM = {
+  sleep: { question: 'Mettre le PC en veille ?', yes: 'Oui, veille', done: 'Veille demandée' },
+  restart: { question: 'Redémarrer le PC maintenant ?', yes: 'Oui, redémarrer', done: 'Redémarrage demandé' },
+  shutdown: { question: 'Éteindre le PC maintenant ?', yes: 'Oui, éteindre', done: 'Extinction demandée' },
+};
+
+// Carte Contrôles : volume, muet, verrouillage, veille, redemarrage et extinction du PC.
+function ControlsCard({ widget, onControl, canControl, hint, oldServer }) {
+  const [confirm, setConfirm] = useState('');
+  const [note, setNote] = useState('');
+  const noteTimer = useRef(null);
+  useEffect(() => () => {
+    if (noteTimer.current) clearTimeout(noteTimer.current);
+  }, []);
+  const flash = (text) => {
+    setNote(text);
+    if (noteTimer.current) clearTimeout(noteTimer.current);
+    noteTimer.current = setTimeout(() => {
+      noteTimer.current = null;
+      setNote('');
+    }, 1800);
+  };
+  const run = (action, label) => {
+    if (!canControl || !onControl) return;
+    onControl(action);
+    flash(label);
+  };
+  // Libelles neutres : la commande part vers le PC, sans affirmer un resultat.
+  const flashLabels = { voldown: 'Volume −', mute: 'Muet', volup: 'Volume +', lock: 'Verrouiller' };
+  const c = confirm ? PC_CONFIRM[confirm] : null;
+  return (
+    <article className={`card${widget.wide ? ' wide' : ''} controls-card`}>
+      <header className="card-head">
+        <span className="card-icon" style={{ color: '#2ec4a6', background: '#2ec4a61f' }}>
+          <Icon name="power" size={16} />
+        </span>
+        <span className="card-label">Contrôles du PC</span>
+        {(note || hint) && <span className="controls-note">{note || hint}</span>}
+      </header>
+      {oldServer ? (
+        <div className="music-empty controls-empty">
+          <span className="music-empty-ico"><Icon name="refresh" size={20} /></span>
+          <div>
+            <div className="music-title">Serveur du PC à relancer</div>
+            <div className="music-artist">{OLD_SERVER_NOTE}</div>
+          </div>
+        </div>
+      ) : c ? (
+        <div className="controls-confirm">
+          <span className="controls-q">{c.question}</span>
+          <div className="controls-confirm-actions">
+            <button
+              className="btn small danger"
+              onClick={() => {
+                const action = confirm;
+                setConfirm('');
+                run(action, c.done);
+              }}
+            >
+              {c.yes}
+            </button>
+            <button className="btn small" onClick={() => setConfirm('')}>Annuler</button>
+          </div>
+        </div>
+      ) : (
+        <div className="controls-rows">
+          <div className="controls-row">
+            <button className="cbtn" onClick={() => run('voldown', flashLabels.voldown)} disabled={!canControl} aria-label="Baisser le volume">
+              <Icon name="volumeLow" size={15} />
+              <span>Vol −</span>
+            </button>
+            <button className="cbtn" onClick={() => run('mute', flashLabels.mute)} disabled={!canControl} aria-label="Couper ou remettre le son">
+              <Icon name="mute" size={15} />
+              <span>Muet</span>
+            </button>
+            <button className="cbtn" onClick={() => run('volup', flashLabels.volup)} disabled={!canControl} aria-label="Monter le volume">
+              <Icon name="volume" size={15} />
+              <span>Vol +</span>
+            </button>
+          </div>
+          <div className="controls-row">
+            <button className="cbtn" onClick={() => run('lock', flashLabels.lock)} disabled={!canControl} aria-label="Verrouiller le PC">
+              <Icon name="lock" size={15} />
+              <span>Verrouiller</span>
+            </button>
+            <button className="cbtn" onClick={() => setConfirm('sleep')} disabled={!canControl} aria-label="Mettre le PC en veille">
+              <Icon name="moon" size={15} />
+              <span>Veille</span>
+            </button>
+            <button className="cbtn" onClick={() => setConfirm('restart')} disabled={!canControl} aria-label="Redémarrer le PC">
+              <Icon name="refresh" size={15} />
+              <span>Redémarrer</span>
+            </button>
+            <button className="cbtn danger" onClick={() => setConfirm('shutdown')} disabled={!canControl} aria-label="Éteindre le PC">
+              <Icon name="power" size={15} />
+              <span>Éteindre</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function WidgetCard({ widget, stats, history, now, artBase, canControl, controlHint, mediaOldServer, onControl }) {
   const def = WIDGET_CATALOG[widget.type];
   if (!def) return null;
   if (def.custom === 'temps') return <TempCard stats={stats} widget={widget} />;
+  if (def.custom === 'music') {
+    return (
+      <MusicCard
+        widget={widget}
+        stats={stats}
+        now={now}
+        artBase={artBase}
+        canControl={canControl}
+        mediaOldServer={mediaOldServer}
+        onControl={onControl}
+      />
+    );
+  }
+  if (def.custom === 'clock') return <ClockCard widget={widget} now={now} />;
+  if (def.custom === 'controls') {
+    return (
+      <ControlsCard
+        widget={widget}
+        onControl={onControl}
+        canControl={canControl}
+        hint={controlHint}
+        oldServer={mediaOldServer}
+      />
+    );
+  }
   const raw = def.get(stats);
   const value = raw == null || Number.isNaN(raw) ? null : raw;
   const percent = widgetPercent(def, value);
@@ -331,6 +609,32 @@ export default function App() {
     }
   });
   const fitPhone = hasNative || phoneUi;
+  // Navigateur du PC avec souris : le menu reste toujours affiché. Le mode boîtier
+  // (barres masquées, appui pour les montrer) ne sert que sur un écran tactile.
+  const [mouseUi, setMouseUi] = useState(() => {
+    try {
+      return typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(pointer: fine)').matches;
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    let mq;
+    try {
+      mq = window.matchMedia('(pointer: fine)');
+    } catch {
+      return undefined;
+    }
+    const onChange = () => setMouseUi(mq.matches);
+    onChange();
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    else if (mq.addListener) mq.addListener(onChange);
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener('change', onChange);
+      else if (mq.removeListener) mq.removeListener(onChange);
+    };
+  }, []);
+  const desktopMenu = !hasNative && mouseUi;
   const dashWrapRef = useRef(null);
   const footnoteRef = useRef(null);
   const [fitBox, setFitBox] = useState({ w: 0, top: 0, vh: 0, reserve: 48 });
@@ -443,6 +747,7 @@ export default function App() {
     setHistory((prev) => {
       const next = { ...prev };
       for (const key of Object.keys(WIDGET_CATALOG)) {
+        if (WIDGET_CATALOG[key].custom) continue;
         const v = WIDGET_CATALOG[key].get(s);
         const arr = (prev[key] || []).slice(-29);
         arr.push(v == null ? 0 : v);
@@ -491,6 +796,19 @@ export default function App() {
     if (!ws || ws.readyState !== 1) return false;
     try {
       ws.send(JSON.stringify({ type: 'layout', widgets: list }));
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  // Envoie une commande au PC : musique (lecture, precedent, suivant), volume, muet,
+  // verrouillage, veille, redemarrage ou extinction. Le serveur PC verifie la commande.
+  const sendControl = useCallback((action) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== 1) return false;
+    try {
+      ws.send(JSON.stringify({ type: 'cmd', action }));
       return true;
     } catch {
       return false;
@@ -736,6 +1054,7 @@ export default function App() {
   }, [tab]);
 
   const onDashboardTap = (e) => {
+    if (desktopMenu) return;
     const el = e.target;
     // Un bouton visible (bandeau, « Voir »...) agit directement, même quand les barres sont masquées.
     if (el && el.closest && el.closest('button, a, input, select, textarea, label')) return;
@@ -1057,6 +1376,16 @@ export default function App() {
   // Serveur PC plus ancien que l'interface : il ignore les changements de widgets.
   const serverVersion = online && stats.version ? String(stats.version) : '';
   const serverOutdated = !!serverVersion && compareVersions(serverVersion, SYNC_MIN_SERVER_VERSION) < 0;
+  // Musique et controles : il faut le serveur PC 1.7.0 ou plus (il envoie l'etat « media »).
+  const mediaReady = online && !!stats.media;
+  const mediaOldServer = online && !!stats.version && stats.media === undefined;
+  const canControl = mediaReady && conn !== 'demo';
+  const controlHint = conn === 'demo' ? 'Mode démo' : !online ? 'PC non connecté' : '';
+  const artBase = useMemo(() => {
+    if (conn === 'demo') return '';
+    const a = targetAddr || savedAddress;
+    return a ? `http://${a}/api/media/art` : '';
+  }, [conn, targetAddr, savedAddress]);
 
   // ---------- Widgets ----------
   // Chaque changement local est aussi envoye au serveur PC pour les autres appareils.
@@ -1068,7 +1397,7 @@ export default function App() {
     setWidgets(next);
     sendLayout(next);
   };
-  const addWidget = (type) => changeWidgets((w) => [...w, { id: `w${Date.now()}`, type, wide: WIDGET_CATALOG[type]?.custom === 'temps' }]);
+  const addWidget = (type) => changeWidgets((w) => [...w, { id: `w${Date.now()}`, type, wide: defaultWide(type) }]);
   const removeWidget = (id) => changeWidgets((w) => w.filter((x) => x.id !== id));
   const toggleWide = (id) => changeWidgets((w) => w.map((x) => (x.id === id ? { ...x, wide: !x.wide } : x)));
   const moveWidget = (id, dir) => {
@@ -1144,7 +1473,8 @@ export default function App() {
   }
 
   // Mode boitier : barres masquees par defaut, affichees par un appui sur l'ecran.
-  const barsShown = barsVisible || tab !== 'dashboard';
+  // Sur le PC (navigateur avec souris), le menu reste toujours affiche.
+  const barsShown = desktopMenu || barsVisible || tab !== 'dashboard';
 
   return (
     <div className={`app kiosk${barsShown ? ' bars-visible' : ''}`}>
@@ -1196,8 +1526,8 @@ export default function App() {
         </nav>
 
         <main
-          className={`content${tab === 'dashboard' ? ' tap-zone' : ''}`}
-          onClick={tab === 'dashboard' ? onDashboardTap : undefined}
+          className={`content${tab === 'dashboard' && !desktopMenu ? ' tap-zone' : ''}`}
+          onClick={tab === 'dashboard' && !desktopMenu ? onDashboardTap : undefined}
         >
           {tab === 'dashboard' && (
             <>
@@ -1284,7 +1614,18 @@ export default function App() {
                     }
                   >
                     {widgets.map((w) => (
-                      <WidgetCard key={w.id} widget={w} stats={stats} history={history} />
+                      <WidgetCard
+                        key={w.id}
+                        widget={w}
+                        stats={stats}
+                        history={history}
+                        now={now}
+                        artBase={artBase}
+                        canControl={canControl}
+                        controlHint={controlHint}
+                        mediaOldServer={mediaOldServer}
+                        onControl={sendControl}
+                      />
                     ))}
                   </div>
                 </div>
@@ -1306,7 +1647,6 @@ export default function App() {
                         : waitingData
                           ? 'Connexion au PC…'
                           : 'En attente du PC…'}
-                  {' · '}Touchez l’écran pour afficher les menus
                 </p>
               )}
             </>
@@ -1320,15 +1660,26 @@ export default function App() {
                 {serverOutdated && (
                   <p className="err-text">
                     Le serveur du PC utilise encore la version {serverVersion} : les changements de widgets ne partent pas vers le
-                    téléphone. Sur le PC, fermez la fenêtre « Pitikapp Rea - Serveur » (ou icône Pitikapp près de l'horloge →
-                    Arrêter le serveur), relancez <code>server/start-server.bat</code>, puis actualisez cette page.
+                    téléphone. Sur le PC, icône Pitikapp près de l'horloge → Arrêter le serveur, relancez{' '}
+                    <code>server/start-server.bat</code>, puis actualisez cette page.
                   </p>
                 )}
                 {widgets.length > 0 ? (
                   <div className="preview-box">
                     <div className="grid">
                       {widgets.map((w) => (
-                        <WidgetCard key={`p-${w.id}`} widget={w} stats={stats} history={history} />
+                        <WidgetCard
+                          key={`p-${w.id}`}
+                          widget={w}
+                          stats={stats}
+                          history={history}
+                          now={now}
+                          artBase={artBase}
+                          canControl={canControl}
+                          controlHint={controlHint}
+                          mediaOldServer={mediaOldServer}
+                          onControl={sendControl}
+                        />
                       ))}
                     </div>
                   </div>
@@ -1372,7 +1723,7 @@ export default function App() {
 
               <section>
                 <h2>Ajouter un widget</h2>
-                <p className="hint">Touchez « + » pour l’afficher sur le tableau de bord.</p>
+                <p className="hint">Le bouton « + » ajoute le widget au tableau de bord.</p>
                 <div className="list">
                   {dispo.map((key) => {
                     const info = widgetLive(key, stats);
@@ -1437,9 +1788,8 @@ export default function App() {
                 </div>
                 {serverOutdated && (
                   <p className="err-text">
-                    Serveur du PC en version {serverVersion} : sur le PC, fermez la fenêtre « Pitikapp Rea - Serveur » (ou icône
-                    Pitikapp près de l'horloge → Arrêter le serveur), puis relancez <code>server/start-server.bat</code> pour
-                    partager les réglages des widgets avec le téléphone.
+                    Serveur du PC en version {serverVersion} : sur le PC, icône Pitikapp près de l'horloge → Arrêter le serveur,
+                    puis relancez <code>server/start-server.bat</code> pour partager les réglages des widgets avec le téléphone.
                   </p>
                 )}
               </section>

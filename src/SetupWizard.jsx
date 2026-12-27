@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Icon, WIDGET_CATALOG } from './widgets.jsx';
+import { Icon, WIDGET_CATALOG, defaultWide } from './widgets.jsx';
 import { APP_VERSION, DEFAULT_UPDATE_REPO } from './config.js';
 import { cleanRepo, isValidRepo } from './updater.js';
 
@@ -45,7 +45,7 @@ export default function SetupWizard({ initial, theme, setTheme, brightness, setB
     }
     for (const type of CATALOG_KEYS) {
       if (selected.includes(type) && !list.some((x) => x.type === type)) {
-        list.push({ id: `w${Date.now()}${list.length}`, type, wide: WIDGET_CATALOG[type].custom === 'temps' });
+        list.push({ id: `w${Date.now()}${list.length}`, type, wide: defaultWide(type) });
       }
     }
     return list;
@@ -116,7 +116,7 @@ export default function SetupWizard({ initial, theme, setTheme, brightness, setB
             <ul className="wizard-list">
               <li>Quelques questions pour tout configurer correctement.</li>
               <li>Ensuite, l'écran affiche le tableau de bord seul, sans barres en haut ni en bas.</li>
-              <li>Pour changer un réglage plus tard : touchez une fois l'écran, les barres apparaissent.</li>
+              <li>Pour changer les widgets plus tard : ouvrez le tableau de bord sur le PC (navigateur, onglet « Personnaliser »). L'écran du boîtier suit tout seul, sans être touché.</li>
               <li>Les mises à jour s'installent toutes seules : l'interface en arrière-plan, et l'application Android avec le bouton « Faire la mise à jour ».</li>
             </ul>
           </>
@@ -210,8 +210,8 @@ export default function SetupWizard({ initial, theme, setTheme, brightness, setB
             <h1>Widgets à afficher</h1>
             <p className="setup-lead">
               Choisissez ce que le tableau de bord montre. Vous pourrez ajouter, retirer, agrandir et
-              réordonner les widgets plus tard, depuis le PC (onglet « Personnaliser » dans le navigateur)
-              ou en touchant une fois l'écran puis « Personnaliser ».
+              réordonner les widgets plus tard, depuis le PC (onglet « Personnaliser » dans le navigateur) :
+              l'écran du boîtier suit tout seul.
             </p>
             <div className="list wizard-widgets">
               {CATALOG_KEYS.map((type) => {
@@ -289,8 +289,8 @@ export default function SetupWizard({ initial, theme, setTheme, brightness, setB
               <div><span>Mises à jour</span><strong>{autoUpdate ? 'Automatiques' : 'Manuelles'}</strong></div>
             </div>
             <p className="setup-lead">
-              Le tableau de bord s'affiche en plein écran, sans barres. Pour changer un réglage plus tard,
-              touchez une fois l'écran : les barres du haut et du bas apparaissent.
+              Le tableau de bord s'affiche en plein écran, sans barres, et n'a plus besoin d'être touché.
+              Pour changer les widgets plus tard, ouvrez-le sur le PC (navigateur, onglet « Personnaliser »).
             </p>
           </>
         )}
