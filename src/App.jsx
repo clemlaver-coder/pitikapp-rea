@@ -15,6 +15,8 @@ import SetupWizard from './SetupWizard.jsx';
 
 const DEFAULT_PORT = 45800;
 const SLEEP_AFTER_MS = 4500;
+// PC introuvable ou en veille : un nouvel essai de connexion demarre toutes les 15 s.
+const RETRY_MS = 15000;
 // Version minimale du serveur PC qui partage la disposition des widgets.
 const SYNC_MIN_SERVER_VERSION = '1.4.0';
 const LS = {
@@ -856,19 +858,34 @@ export default function App() {
       setHistory({});
       return;
     }
+    const quiet = !!(opts.silent || opts.retryError);
     setTargetAddr(addr);
-    if (!opts.silent) {
+    if (!quiet) {
       setConn('connecting');
       setRevealed(false);
       setStats(makeEmptyStats());
       setHistory({});
     }
+    const startedAt = Date.now();
+    // Un seul minuteur de reconnexion : closeSocket() l'annule (changement d'adresse,
+    // mode démo, déconnexion, démontage).
+    const scheduleRetry = (nextOpts, wait) => {
+      if (retryRef.current) clearTimeout(retryRef.current);
+      retryRef.current = setTimeout(() => {
+        retryRef.current = null;
+        connectRef.current(addr, nextOpts);
+      }, Math.max(0, wait));
+    };
+    // Prochain essai 15 s après le début de la tentative ratée (le PC peut mettre
+    // jusqu'à 6 s à répondre : on ne rajoute pas 15 s par-dessus).
+    const retryAfterFailure = (nextOpts) => scheduleRetry(nextOpts, RETRY_MS - (Date.now() - startedAt));
     let ws;
     try {
       ws = new WebSocket(`ws://${addr}`);
     } catch {
       autoRef.current = false;
-      if (!opts.silent) setConn('error');
+      if (!quiet) setConn('error');
+      retryAfterFailure({ retryError: true });
       return;
     }
     wsRef.current = ws;
@@ -905,7 +922,7 @@ export default function App() {
       } catch {}
     };
     ws.onerror = () => {
-      if (!opened && !opts.silent && !opts.auto && wsRef.current === ws) setConn('error');
+      if (!opened && !opts.silent && !opts.auto && !opts.retryError && wsRef.current === ws) setConn('error');
     };
     ws.onclose = () => {
       if (wsRef.current !== ws) return;
@@ -914,14 +931,16 @@ export default function App() {
       autoRef.current = false;
       const sleepMode = opts.silent || opts.auto;
       if (sleepMode || wasOnlineRef.current) {
-        // PC en veille, serveur arrêté ou PC introuvable au lancement : écran noir + reconnexion auto
+        // PC en veille, serveur arrêté ou PC introuvable au lancement : écran noir + reconnexion auto.
+        // Connexion établie puis perdue : nouvel essai dans 15 s ; échec de connexion :
+        // 15 s après le début de l'essai.
         setConn('asleep');
-        retryRef.current = setTimeout(() => {
-          retryRef.current = null;
-          connectRef.current(addr, { silent: true });
-        }, 4000);
+        if (opened) scheduleRetry({ silent: true }, RETRY_MS);
+        else retryAfterFailure({ silent: true });
       } else {
+        // PC introuvable : message affiché + nouvel essai automatique toutes les 15 s.
         setConn('error');
+        retryAfterFailure({ retryError: true });
       }
     };
   }, [closeSocket, pushHistory, onLayoutMessage]);
@@ -1543,7 +1562,7 @@ export default function App() {
               {conn === 'error' && (
                 <div className="banner">
                   <Icon name="wifi" size={16} />
-                  <span>PC introuvable ({targetAddr || savedAddress}). Lancez le serveur sur le PC, puis réessayez.</span>
+                  <span>PC introuvable ({targetAddr || savedAddress}). Lancez le serveur sur le PC : nouvel essai automatique toutes les {RETRY_MS / 1000} s.</span>
                   <div className="banner-actions">
                     <button className="btn small" onClick={() => setTab('settings')}>Adresse</button>
                     <button className="btn small primary" onClick={reconnect}>Réessayer</button>
