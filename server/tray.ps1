@@ -2,7 +2,7 @@
 # Lance le serveur en arriere-plan, sans fenetre dans la barre des taches.
 # L'icone se trouve pres de l'horloge (zone de notification, souvent dans les icones masquees).
 # Clic sur l'icone : ouvrir le tableau de bord.
-# Menu : Adresse du PC, Ouvrir le journal, Arreter le serveur.
+# Menu : Adresse du PC, Ouvrir le journal, Redemarrer le serveur, Arreter le serveur.
 
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -55,6 +55,18 @@ function Open-Url([string]$target) {
   Start-Process -FilePath 'explorer.exe' -ArgumentList $target
 }
 
+function Start-PitikServer {
+  # Serveur Node en arriere-plan : aucune fenetre. La sortie va dans server.log et server-error.log.
+  # PITIK_PARENT_PID : le serveur s'arrete si cette icone est fermee de force (pas de serveur orphelin sur le port).
+  $env:PITIK_PARENT_PID = [string]$PID
+  try {
+    Start-Process -FilePath $node.Source -ArgumentList 'server/index.js' -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError $errLog -PassThru
+  }
+  finally {
+    Remove-Item Env:PITIK_PARENT_PID -ErrorAction SilentlyContinue
+  }
+}
+
 try {
   # Une seule icone et un seul serveur a la fois (par session Windows).
   $createdNew = $false
@@ -70,11 +82,8 @@ try {
     exit 1
   }
 
-  # Serveur Node en arriere-plan : aucune fenetre. La sortie va dans server.log et server-error.log.
-  # PITIK_PARENT_PID : le serveur s'arrete si cette icone est fermee de force (pas de serveur orphelin sur le port).
-  $env:PITIK_PARENT_PID = [string]$PID
-  $proc = Start-Process -FilePath $node.Source -ArgumentList 'server/index.js' -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError $errLog -PassThru
-  Remove-Item Env:PITIK_PARENT_PID -ErrorAction SilentlyContinue
+  # Serveur Node en arriere-plan, sans fenetre (voir Start-PitikServer).
+  $proc = Start-PitikServer
 
   $iconPath = Join-Path $here 'pitikapp.ico'
   if (Test-Path $iconPath) { $icon = New-Object System.Drawing.Icon($iconPath) } else { $icon = [System.Drawing.SystemIcons]::Application }
@@ -91,11 +100,13 @@ try {
   $itemOpen.Font = New-Object System.Drawing.Font($itemOpen.Font, [System.Drawing.FontStyle]::Bold)
   $itemAddr = New-Object System.Windows.Forms.ToolStripMenuItem('Adresse du PC')
   $itemLog = New-Object System.Windows.Forms.ToolStripMenuItem('Ouvrir le journal')
+  $itemRestart = New-Object System.Windows.Forms.ToolStripMenuItem('Redémarrer le serveur')
   $itemStop = New-Object System.Windows.Forms.ToolStripMenuItem('Arrêter le serveur')
   [void]$menu.Items.Add($itemOpen)
   [void]$menu.Items.Add($itemAddr)
   [void]$menu.Items.Add($itemLog)
   [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+  [void]$menu.Items.Add($itemRestart)
   [void]$menu.Items.Add($itemStop)
   $notify.ContextMenuStrip = $menu
 
@@ -127,6 +138,29 @@ try {
 
   $itemLog.add_Click({
     if (Test-Path $log) { Start-Process -FilePath 'notepad.exe' -ArgumentList ('"' + $log + '"') }
+  })
+
+  $itemRestart.add_Click({
+    # Relance le serveur Node : il reprend les fichiers a jour (pont USB, journal, interface).
+    $old = $script:proc
+    try {
+      if ($old -and -not $old.HasExited) {
+        try { Stop-Process -Id $old.Id -Force -ErrorAction SilentlyContinue } catch {}
+        $limit = (Get-Date).AddSeconds(5)
+        while (-not $old.HasExited -and (Get-Date) -lt $limit) { Start-Sleep -Milliseconds 50 }
+        if (-not $old.HasExited) { throw "L'ancien serveur (PID $($old.Id)) ne s'arrête pas." }
+      }
+      # Laisse Windows liberer le port et le journal avant de relancer.
+      Start-Sleep -Milliseconds 250
+      $script:proc = Start-PitikServer
+    } catch {
+      try { Add-Content -Path $trayErrLog -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' Redemarrage du serveur : ' + $_.Exception.ToString()) -Encoding UTF8 } catch {}
+      # Si l'ancien serveur tourne encore, le minuteur ne detecte rien : on previent ici.
+      # Sinon le minuteur affiche le message d'arret et retire l'icone.
+      if ($old -and -not $old.HasExited) {
+        Show-Info "Le serveur Pitikapp n'a pas pu redémarrer.`n`n$($_.Exception.Message)`n`nDétails : server\tray-error.log" 'Pitikapp Rea' 'Warning'
+      }
+    }
   })
 
   $itemStop.add_Click({

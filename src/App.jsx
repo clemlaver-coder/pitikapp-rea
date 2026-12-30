@@ -365,7 +365,7 @@ function ClockCard({ widget, now }) {
 }
 
 // Message affiche par les cartes Musique et Controles tant que l'ancien serveur tourne.
-const OLD_SERVER_NOTE = 'Sur le PC : icône Pitikapp près de l’horloge → Arrêter le serveur, puis relancez server/start-server.bat.';
+const OLD_SERVER_NOTE = 'Sur le PC : icône Pitikapp près de l’horloge → Redémarrer le serveur (ou Arrêter le serveur, puis relancez server/start-server.bat).';
 
 const PC_CONFIRM = {
   sleep: { question: 'Mettre le PC en veille ?', yes: 'Oui, veille', done: 'Veille demandée' },
@@ -1655,8 +1655,8 @@ export default function App() {
                 {serverOutdated && (
                   <p className="err-text">
                     Le serveur du PC utilise encore la version {serverVersion} : les changements de widgets ne partent pas vers le
-                    téléphone. Sur le PC, icône Pitikapp près de l'horloge → Arrêter le serveur, relancez{' '}
-                    <code>server/start-server.bat</code>, puis actualisez cette page.
+                    téléphone. Sur le PC, icône Pitikapp près de l'horloge → Redémarrer le serveur (ou Arrêter le serveur, puis
+                    relancez <code>server/start-server.bat</code>), puis actualisez cette page.
                   </p>
                 )}
                 {widgets.length > 0 ? (
@@ -1776,8 +1776,9 @@ export default function App() {
                 </div>
                 {serverOutdated && (
                   <p className="err-text">
-                    Serveur du PC en version {serverVersion} : sur le PC, icône Pitikapp près de l'horloge → Arrêter le serveur,
-                    puis relancez <code>server/start-server.bat</code> pour partager les réglages des widgets avec le téléphone.
+                    Serveur du PC en version {serverVersion} : sur le PC, icône Pitikapp près de l'horloge → Redémarrer le serveur
+                    (ou Arrêter le serveur, puis relancez <code>server/start-server.bat</code>) pour partager les réglages des widgets
+                    avec le téléphone.
                   </p>
                 )}
               </section>
