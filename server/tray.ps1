@@ -122,7 +122,7 @@ try {
     $addrs = @($addrs | Select-Object -Unique)
     if ($addrs.Count -eq 0) { $addrs = @('localhost') }
     $lines = ($addrs | ForEach-Object { "   $_`:$port" }) -join "`n"
-    Show-Info "Adresse à saisir dans l'application du téléphone :`n`n$lines`n`nTableau de bord sur ce PC :`n$url`n`nLe téléphone et le PC doivent être sur le même Wi-Fi." 'Pitikapp Rea - Adresse du PC'
+    Show-Info "Adresse à saisir dans l'application du téléphone :`n`n$lines`n`nPar câble USB, si le débogage USB est activé sur le téléphone, l'application se connecte toute seule :`n   127.0.0.1:$port`n(elle essaie le câble d'abord, puis le Wi-Fi)`n`nTableau de bord sur ce PC :`n$url`n`nLe téléphone et le PC doivent être sur le même Wi-Fi, ou reliés par câble USB." 'Pitikapp Rea - Adresse du PC'
   })
 
   $itemLog.add_Click({

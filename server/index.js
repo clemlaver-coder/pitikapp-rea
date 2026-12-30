@@ -10,6 +10,7 @@ import { WebSocketServer } from 'ws';
 import si from 'systeminformation';
 import pkg from '../package.json' with { type: 'json' };
 import { isAllowedCommandOrigin } from './origin.js';
+import { createUsbBridge } from './usb-bridge.js';
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -522,6 +523,11 @@ httpServer.listen(PORT, '0.0.0.0', () => {
   console.log(`Interface web : http://${addrs[0] || 'localhost'}:${PORT}`);
 });
 
+// Pont USB : ouvre 127.0.0.1:PORT sur le telephone relie par le cable (adb reverse).
+// Remis en place tout seul au branchement, au reveil du PC ou apres un redemarrage.
+const usbBridge = createUsbBridge({ port: PORT, log: (line) => console.log(line) });
+usbBridge.start();
+
 // Lance par l'icone pres de l'horloge (server/tray.ps1) : si le processus de l'icone disparait,
 // le serveur s'arrete aussi pour ne pas rester orphelin sur le port.
 if (PARENT_PID) {
@@ -545,6 +551,7 @@ setInterval(() => {
 }, 10000);
 process.on('exit', () => {
   shuttingDown = true;
+  try { usbBridge.stop(); } catch {}
   try {
     if (mediaProc) mediaProc.kill();
   } catch {}

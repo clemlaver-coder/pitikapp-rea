@@ -134,7 +134,6 @@ button:disabled {
 .pill-ok { color: var(--ok); }
 .pill-warn { color: var(--warn); }
 .pill-err { color: var(--err); }
-.pill-demo { color: var(--warn); }
 
 .icon-btn {
   width: 38px;
@@ -326,7 +325,6 @@ button:disabled {
   flex: 1;
   min-width: 0;
 }
-.banner.subtle { color: var(--text-dim); }
 
 .empty {
   text-align: center;
@@ -862,16 +860,6 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 .setup-card .connect-form { margin-bottom: 0; }
-.link-btn {
-  align-self: flex-start;
-  padding: 4px 2px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-dim);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.link-btn:hover { color: var(--text); }
 
 /* ---------- Personnaliser ---------- */
 .banner { flex-wrap: wrap; }
@@ -1151,7 +1139,6 @@ button:disabled {
 }
 .wizard-card .input { width: 100%; }
 .wizard-card .connect-form { margin-bottom: 0; }
-.link-btn.chosen { color: var(--accent); }
 .wizard-widgets {
   max-height: 280px;
   overflow: auto;

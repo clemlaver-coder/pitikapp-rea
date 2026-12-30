@@ -2,15 +2,12 @@
 // Seuls le telephone (application Android, origine http://localhost) et les pages
 // servies par ce PC (navigateur local) peuvent piloter le PC et changer l'ecran.
 // Une page ouverte sur un autre site (autre origine ou autre port) ne peut rien envoyer.
+// Sans en-tete Origin, rien n'est accepte : par le pont USB (adb reverse), une connexion
+// arrive avec l'adresse 127.0.0.1, comme un programme du PC ; seule la page de
+// l'application (qui envoie toujours Origin) doit pouvoir commander le PC.
 
-function isLoopback(address) {
-  const a = String(address || '').toLowerCase();
-  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
-}
-
-export function isAllowedCommandOrigin(origin, requestHost, localHosts, remoteAddress) {
-  // Sans en-tete Origin (script, ancien client) : accepte seulement depuis ce PC.
-  if (!origin) return isLoopback(remoteAddress);
+export function isAllowedCommandOrigin(origin, requestHost, localHosts) {
+  if (!origin) return false;
   let u;
   try {
     u = new URL(origin);

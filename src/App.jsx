@@ -4,7 +4,6 @@ import {
   WIDGET_CATALOG,
   DEFAULT_WIDGETS,
   defaultWide,
-  makeDemoStats,
   makeEmptyStats,
   tempColor,
 } from './widgets.jsx';
@@ -12,8 +11,8 @@ import { APP_VERSION, DEFAULT_UPDATE_REPO } from './config.js';
 import { computeFit } from './fit.js';
 import { checkForUpdate, cleanRepo, compareVersions, isValidRepo } from './updater.js';
 import SetupWizard from './SetupWizard.jsx';
+import { DEFAULT_PORT, connectionCandidates } from './connection.js';
 
-const DEFAULT_PORT = 45800;
 const SLEEP_AFTER_MS = 4500;
 // PC introuvable ou en veille : un nouvel essai de connexion demarre toutes les 15 s.
 const RETRY_MS = 15000;
@@ -98,7 +97,7 @@ function widgetPercent(def, value) {
   return Math.min(100, (value / 1048576) * 10);
 }
 
-// Texte de la valeur en direct d'un widget (vraie valeur du PC, ou valeur de démonstration).
+// Texte de la valeur en direct d'un widget (vraie valeur du PC).
 function widgetLive(type, stats) {
   const def = WIDGET_CATALOG[type];
   if (!def) return { text: '--', color: 'var(--text-dim)', dim: true, def: null };
@@ -554,6 +553,8 @@ export default function App() {
   });
   const [savedAddress, setSavedAddress] = useState(() => load(LS.address, ''));
   const [targetAddr, setTargetAddr] = useState(() => load(LS.address, ''));
+  // Adresse qui a reellement ouvert la connexion : cable USB (127.0.0.1) ou adresse Wi-Fi.
+  const [linkAddr, setLinkAddr] = useState('');
   const [addrInput, setAddrInput] = useState(() => load(LS.address, ''));
   const [addrError, setAddrError] = useState('');
   const [tab, setTab] = useState('dashboard');
@@ -759,19 +760,6 @@ export default function App() {
     });
   }, []);
 
-  // Valeurs de démonstration : uniquement quand l'utilisateur choisit le mode démo.
-  useEffect(() => {
-    if (conn !== 'demo') return undefined;
-    const tick = () => {
-      const s = makeDemoStats(Date.now());
-      setStats(s);
-      pushHistory(s);
-    };
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, [conn, pushHistory]);
-
   const closeSocket = useCallback(() => {
     if (retryRef.current) {
       clearTimeout(retryRef.current);
@@ -868,7 +856,7 @@ export default function App() {
     }
     const startedAt = Date.now();
     // Un seul minuteur de reconnexion : closeSocket() l'annule (changement d'adresse,
-    // mode démo, déconnexion, démontage).
+    // déconnexion, démontage).
     const scheduleRetry = (nextOpts, wait) => {
       if (retryRef.current) clearTimeout(retryRef.current);
       retryRef.current = setTimeout(() => {
@@ -879,71 +867,93 @@ export default function App() {
     // Prochain essai 15 s après le début de la tentative ratée (le PC peut mettre
     // jusqu'à 6 s à répondre : on ne rajoute pas 15 s par-dessus).
     const retryAfterFailure = (nextOpts) => scheduleRetry(nextOpts, RETRY_MS - (Date.now() - startedAt));
-    let ws;
-    try {
-      ws = new WebSocket(`ws://${addr}`);
-    } catch {
-      autoRef.current = false;
-      if (!quiet) setConn('error');
-      retryAfterFailure({ retryError: true });
-      return;
-    }
-    wsRef.current = ws;
-    let opened = false;
-    // Si le PC est en veille, la connexion peut rester bloquée : on abandonne après 6 s
-    const openTimer = setTimeout(() => {
-      if (!opened && wsRef.current === ws) {
-        try { ws.close(); } catch {}
-      }
-    }, 6000);
-    ws.onopen = () => {
-      opened = true;
-      clearTimeout(openTimer);
-      autoRef.current = false;
-      wasOnlineRef.current = true;
-      lastMsgRef.current = Date.now();
-      connectedAtRef.current = Date.now();
-      setDataReady(false);
-      setConn('online');
-      setSavedAddress(addr);
-      setRevealed(false);
-    };
-    ws.onmessage = (ev) => {
+    // Application Android : le cable USB (127.0.0.1) est essaye d'abord, puis l'adresse
+    // enregistree (Wi-Fi). Cable non pret : on passe tout de suite au Wi-Fi.
+    const candidates = connectionCandidates(addr, hasNative);
+    let next = 0;
+    const attempt = () => {
+      const current = candidates[next];
+      let ws;
       try {
-        const msg = JSON.parse(ev.data);
-        if (msg && msg.type === 'stats') {
-          lastMsgRef.current = Date.now();
-          setDataReady(true);
-          setStats(msg);
-          pushHistory(msg);
-        } else if (msg && msg.type === 'layout') {
-          onLayoutMessage(msg);
+        ws = new WebSocket(`ws://${current}`);
+      } catch {
+        if (next < candidates.length - 1) {
+          next += 1;
+          attempt();
+          return;
         }
-      } catch {}
-    };
-    ws.onerror = () => {
-      if (!opened && !opts.silent && !opts.auto && !opts.retryError && wsRef.current === ws) setConn('error');
-    };
-    ws.onclose = () => {
-      if (wsRef.current !== ws) return;
-      wsRef.current = null;
-      clearTimeout(openTimer);
-      autoRef.current = false;
-      const sleepMode = opts.silent || opts.auto;
-      if (sleepMode || wasOnlineRef.current) {
-        // PC en veille, serveur arrêté ou PC introuvable au lancement : écran noir + reconnexion auto.
-        // Connexion établie puis perdue : nouvel essai dans 15 s ; échec de connexion :
-        // 15 s après le début de l'essai.
-        setConn('asleep');
-        if (opened) scheduleRetry({ silent: true }, RETRY_MS);
-        else retryAfterFailure({ silent: true });
-      } else {
-        // PC introuvable : message affiché + nouvel essai automatique toutes les 15 s.
-        setConn('error');
+        autoRef.current = false;
+        if (!quiet) setConn('error');
         retryAfterFailure({ retryError: true });
+        return;
       }
+      wsRef.current = ws;
+      let opened = false;
+      // Si le PC est en veille, la connexion peut rester bloquée : on abandonne après 6 s
+      const openTimer = setTimeout(() => {
+        if (!opened && wsRef.current === ws) {
+          try { ws.close(); } catch {}
+        }
+      }, 6000);
+      ws.onopen = () => {
+        opened = true;
+        clearTimeout(openTimer);
+        autoRef.current = false;
+        wasOnlineRef.current = true;
+        lastMsgRef.current = Date.now();
+        connectedAtRef.current = Date.now();
+        setDataReady(false);
+        setConn('online');
+        setSavedAddress(addr);
+        setLinkAddr(current);
+        setRevealed(false);
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg && msg.type === 'stats') {
+            lastMsgRef.current = Date.now();
+            setDataReady(true);
+            setStats(msg);
+            pushHistory(msg);
+          } else if (msg && msg.type === 'layout') {
+            onLayoutMessage(msg);
+          }
+        } catch {}
+      };
+      ws.onerror = () => {
+        if (!opened && !opts.silent && !opts.auto && !opts.retryError && wsRef.current === ws && next >= candidates.length - 1) {
+          setConn('error');
+        }
+      };
+      ws.onclose = () => {
+        if (wsRef.current !== ws) return;
+        wsRef.current = null;
+        clearTimeout(openTimer);
+        // Cable USB indisponible : on essaie l'adresse suivante sans attendre.
+        if (!opened && next < candidates.length - 1) {
+          next += 1;
+          attempt();
+          return;
+        }
+        autoRef.current = false;
+        const sleepMode = opts.silent || opts.auto;
+        if (sleepMode || wasOnlineRef.current) {
+          // PC en veille, serveur arrêté ou PC introuvable au lancement : écran noir + reconnexion auto.
+          // Connexion établie puis perdue : nouvel essai dans 15 s ; échec de connexion :
+          // 15 s après le début de l'essai.
+          setConn('asleep');
+          if (opened) scheduleRetry({ silent: true }, RETRY_MS);
+          else retryAfterFailure({ silent: true });
+        } else {
+          // PC introuvable : message affiché + nouvel essai automatique toutes les 15 s.
+          setConn('error');
+          retryAfterFailure({ retryError: true });
+        }
+      };
     };
-  }, [closeSocket, pushHistory, onLayoutMessage]);
+    attempt();
+  }, [closeSocket, pushHistory, onLayoutMessage, hasNative]);
 
   useEffect(() => {
     connectRef.current = connect;
@@ -963,18 +973,6 @@ export default function App() {
     };
   }, [connect]);
 
-  // Mode démo choisi explicitement par l'utilisateur (valeurs simulées).
-  const startDemo = useCallback(() => {
-    closeSocket();
-    pendingLayoutRef.current = null;
-    wasOnlineRef.current = false;
-    setStats(makeEmptyStats());
-    setHistory({});
-    setRevealed(false);
-    setTab('dashboard');
-    setConn('demo');
-  }, [closeSocket]);
-
   // Oublie le PC enregistré et revient à l'écran de connexion.
   const disconnectPc = useCallback(() => {
     closeSocket();
@@ -983,6 +981,7 @@ export default function App() {
     wasOnlineRef.current = false;
     setSavedAddress('');
     setTargetAddr('');
+    setLinkAddr('');
     setAddrInput('');
     setStats(makeEmptyStats());
     setHistory({});
@@ -1006,7 +1005,7 @@ export default function App() {
       // - sur le telephone (application Android) ;
       // - sur le PC seulement avec « Refaire la configuration », pas a la premiere
       //   ouverture d'un navigateur, pour ne pas ecraser la disposition enregistree.
-      const publishWizard = !result.demo && (hasNative || wizardReplacesRef.current);
+      const publishWizard = hasNative || wizardReplacesRef.current;
       pendingLayoutRef.current = publishWizard ? result.widgets : null;
     }
     wizardReplacesRef.current = false;
@@ -1017,13 +1016,9 @@ export default function App() {
     save(LS.repo, clean);
     setBarsVisible(false);
     setTab('dashboard');
-    if (result.demo) {
-      startDemo();
-      return;
-    }
     setAddrInput(result.address);
     connect(result.address);
-  }, [connect, startDemo, hasNative]);
+  }, [connect, hasNative]);
 
   const openWizard = () => {
     wizardReplacesRef.current = true;
@@ -1388,23 +1383,22 @@ export default function App() {
         ? 'PC en veille'
         : conn === 'error'
           ? 'Hors ligne'
-          : conn === 'demo'
-            ? 'Mode démo'
-            : 'Non configuré';
-  const statusKind = live && !stale ? 'ok' : waitingData ? 'warn' : sleepLabel ? 'warn' : conn === 'error' ? 'err' : 'demo';
+          : 'Non configuré';
+  const statusKind = live && !stale ? 'ok' : waitingData ? 'warn' : sleepLabel ? 'warn' : 'err';
   // Serveur PC plus ancien que l'interface : il ignore les changements de widgets.
   const serverVersion = online && stats.version ? String(stats.version) : '';
   const serverOutdated = !!serverVersion && compareVersions(serverVersion, SYNC_MIN_SERVER_VERSION) < 0;
   // Musique et controles : il faut le serveur PC 1.7.0 ou plus (il envoie l'etat « media »).
   const mediaReady = online && !!stats.media;
   const mediaOldServer = online && !!stats.version && stats.media === undefined;
-  const canControl = mediaReady && conn !== 'demo';
-  const controlHint = conn === 'demo' ? 'Mode démo' : !online ? 'PC non connecté' : '';
+  const canControl = mediaReady;
+  const controlHint = !online ? 'PC non connecté' : '';
   const artBase = useMemo(() => {
-    if (conn === 'demo') return '';
-    const a = targetAddr || savedAddress;
+    const a = linkAddr || targetAddr || savedAddress;
     return a ? `http://${a}/api/media/art` : '';
-  }, [conn, targetAddr, savedAddress]);
+  }, [linkAddr, targetAddr, savedAddress]);
+  // Connexion ouverte par le cable USB (pont adb du PC) plutot que par le Wi-Fi.
+  const viaUsb = hasNative && /^127\.0\.0\.1(:\d+)?$/.test(linkAddr);
 
   // ---------- Widgets ----------
   // Chaque changement local est aussi envoye au serveur PC pour les autres appareils.
@@ -1453,11 +1447,9 @@ export default function App() {
     ? 'Aperçu en direct avec les vraies valeurs de votre PC.'
     : online && !dataReady
       ? 'Réception des premières valeurs du PC…'
-      : conn === 'demo'
-        ? 'Aperçu avec des valeurs de démonstration.'
-        : conn === 'connecting'
-          ? 'Connexion au PC… Les valeurs réelles arrivent ensuite.'
-          : 'Aperçu. Les valeurs réelles arrivent quand le PC est connecté.';
+      : conn === 'connecting'
+        ? 'Connexion au PC… Les valeurs réelles arrivent ensuite.'
+        : 'Aperçu. Les valeurs réelles arrivent quand le PC est connecté.';
 
   // Tableau de bord adapte au telephone : la grille occupe toute la place disponible.
   const fitActive = fitPhone && tab === 'dashboard' && widgets.length > 0;
@@ -1554,9 +1546,6 @@ export default function App() {
                 <div className="banner">
                   <Icon name="wifi" size={16} />
                   <span>PC en veille ou déconnecté. Reconnexion automatique en cours…</span>
-                  <div className="banner-actions">
-                    <button className="btn small" onClick={startDemo}>Mode démo</button>
-                  </div>
                 </div>
               )}
               {conn === 'error' && (
@@ -1566,17 +1555,6 @@ export default function App() {
                   <div className="banner-actions">
                     <button className="btn small" onClick={() => setTab('settings')}>Adresse</button>
                     <button className="btn small primary" onClick={reconnect}>Réessayer</button>
-                  </div>
-                </div>
-              )}
-              {conn === 'demo' && (
-                <div className="banner subtle">
-                  <Icon name="wifi" size={16} />
-                  <span>Mode démo : les valeurs affichées sont simulées.</span>
-                  <div className="banner-actions">
-                    <button className="btn small primary" onClick={savedAddress ? reconnect : disconnectPc}>
-                      Connecter mon PC
-                    </button>
                   </div>
                 </div>
               )}
@@ -1659,13 +1637,11 @@ export default function App() {
                 <p className="footnote" ref={footnoteRef}>
                   {live && !stale
                     ? `${stats.hostname || 'PC'} · ${stats.platform || ''}`
-                    : conn === 'demo'
-                      ? 'Mode démo : valeurs simulées'
-                      : conn === 'error'
-                        ? 'PC introuvable. Vérifiez l’adresse dans Réglages.'
-                        : waitingData
-                          ? 'Connexion au PC…'
-                          : 'En attente du PC…'}
+                    : conn === 'error'
+                      ? 'PC introuvable. Vérifiez l’adresse dans Réglages.'
+                      : waitingData
+                        ? 'Connexion au PC…'
+                        : 'En attente du PC…'}
                 </p>
               )}
             </>
@@ -1768,7 +1744,7 @@ export default function App() {
                 <p className="hint">
                   Sur le PC, lancez <code>server/start-server.bat</code>. Pour voir l'adresse du PC : icône Pitikapp près de
                   l'horloge → Adresse du PC. Recopiez-la ici.
-                  Le PC et le téléphone doivent être sur le même Wi-Fi.
+                  Le PC et le téléphone doivent être sur le même Wi-Fi, ou reliés par câble USB avec le débogage USB activé (l'application essaie le câble d'abord).
                 </p>
                 <form className="connect-form" onSubmit={submitAddress}>
                   <input
@@ -1793,17 +1769,10 @@ export default function App() {
                     <span className="dot" />
                     {statusLabel}
                   </span>
-                  {live && !stale && <span className="hint">{stats.hostname} · {stats.platform}</span>}
-                  {(savedAddress || conn === 'demo' || online) && (
+                  {live && !stale && <span className="hint">{stats.hostname} · {stats.platform}{viaUsb ? ' · câble USB' : ''}</span>}
+                  {(savedAddress || online) && (
                     <button className="btn small" onClick={disconnectPc}>Changer de PC</button>
                   )}
-                  {conn === 'demo' ? (
-                    savedAddress ? (
-                      <button className="btn small" onClick={reconnect}>Quitter le mode démo</button>
-                    ) : null
-                  ) : (!online || stale || conn === 'asleep') ? (
-                    <button className="btn small" onClick={startDemo}>Utiliser le mode démo</button>
-                  ) : null}
                 </div>
                 {serverOutdated && (
                   <p className="err-text">

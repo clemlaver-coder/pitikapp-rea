@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import { Icon, WIDGET_CATALOG, defaultWide } from './widgets.jsx';
 import { APP_VERSION, DEFAULT_UPDATE_REPO } from './config.js';
 import { cleanRepo, isValidRepo } from './updater.js';
+import { DEFAULT_PORT } from './connection.js';
 
-const DEFAULT_PORT = 45800;
 const STEPS = ['Bienvenue', 'PC', 'Affichage', 'Widgets', 'Mises à jour', 'Terminé'];
 const CATALOG_KEYS = Object.keys(WIDGET_CATALOG);
 const DEFAULT_TYPES = ['cpu', 'gpu', 'ram', 'cpuTemp', 'gpuTemp', 'temps', 'netDown'];
@@ -23,7 +23,6 @@ export default function SetupWizard({ initial, theme, setTheme, brightness, setB
   const initialWidgets = Array.isArray(initial.widgets) ? initial.widgets : [];
   const [step, setStep] = useState(0);
   const [address, setAddress] = useState(initial.address || '');
-  const [demo, setDemo] = useState(false);
   const [selected, setSelected] = useState(() => {
     const types = initialWidgets.map((w) => w.type).filter((t) => WIDGET_CATALOG[t]);
     return types.length ? types : DEFAULT_TYPES;
@@ -53,7 +52,7 @@ export default function SetupWizard({ initial, theme, setTheme, brightness, setB
 
   const next = () => {
     setError('');
-    if (step === 1 && !demo && !parseAddress(address)) {
+    if (step === 1 && !parseAddress(address)) {
       setError("Entrez l'adresse du PC (icône Pitikapp près de l'horloge → Adresse du PC).");
       return;
     }
@@ -78,8 +77,7 @@ export default function SetupWizard({ initial, theme, setTheme, brightness, setB
 
   const finish = () => {
     onFinish({
-      address: demo ? '' : parseAddress(address),
-      demo,
+      address: parseAddress(address),
       widgets: buildWidgets(),
       autoUpdate,
       repo: cleanRepo(repo || DEFAULT_UPDATE_REPO),
@@ -132,7 +130,7 @@ export default function SetupWizard({ initial, theme, setTheme, brightness, setB
                 lancez plutôt <code>server/start-server-admin.bat</code> (Windows demande l'accord administrateur).
               </li>
               <li>Le serveur n'a pas de fenêtre : cliquez sur l'icône Pitikapp près de l'horloge (icônes masquées) → <strong>Adresse du PC</strong>. Exemple : <code>192.168.1.20:{DEFAULT_PORT}</code>.</li>
-              <li>Le téléphone et le PC doivent être sur le même Wi-Fi.</li>
+              <li>Le téléphone et le PC doivent être sur le même Wi-Fi, ou reliés par câble USB avec le débogage USB activé sur le téléphone.</li>
             </ol>
             <form
               className="connect-form"
@@ -144,10 +142,7 @@ export default function SetupWizard({ initial, theme, setTheme, brightness, setB
               <input
                 className="input"
                 value={address}
-                onChange={(e) => {
-                  setAddress(e.target.value);
-                  setDemo(false);
-                }}
+                onChange={(e) => setAddress(e.target.value)}
                 placeholder={`192.168.1.20:${DEFAULT_PORT}`}
                 inputMode="url"
                 autoCapitalize="off"
@@ -156,15 +151,6 @@ export default function SetupWizard({ initial, theme, setTheme, brightness, setB
                 aria-label="Adresse du PC"
               />
             </form>
-            <button
-              className={`link-btn${demo ? ' chosen' : ''}`}
-              onClick={() => {
-                setDemo((d) => !d);
-                setError('');
-              }}
-            >
-              {demo ? '✓ Mode démo choisi (sans PC)' : 'Essayer sans PC (mode démo)'}
-            </button>
           </>
         )}
 
@@ -282,7 +268,7 @@ export default function SetupWizard({ initial, theme, setTheme, brightness, setB
             <span className="setup-logo"><Icon name="check" size={26} /></span>
             <h1>Tout est prêt</h1>
             <div className="wizard-recap">
-              <div><span>Connexion</span><strong>{demo ? 'Mode démo (sans PC)' : parseAddress(address)}</strong></div>
+              <div><span>Connexion</span><strong>{parseAddress(address)}</strong></div>
               <div><span>Thème</span><strong>{theme === 'dark' ? 'Sombre' : 'Clair'}</strong></div>
               <div><span>Luminosité</span><strong>{brightness} %</strong></div>
               <div><span>Widgets</span><strong>{selected.length} affiché{selected.length > 1 ? 's' : ''}</strong></div>
